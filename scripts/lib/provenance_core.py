@@ -68,7 +68,15 @@ def normalize_url(url: str) -> str:
     else:
         host = host.lower()
 
-    port = parts.port
+    try:
+        port = parts.port
+    except ValueError:
+        # Malformed/out-of-range port (e.g. ":99999"). We can't safely
+        # collapse this against a default port, but a bad port shouldn't
+        # crash ingestion -- fall back to the raw authority string as-is.
+        netloc = parts.netloc.lower()
+        return urlunsplit((scheme, netloc, _decode_unreserved_percents(parts.path) or "/", parts.query, ""))
+
     netloc = host
     if port is not None and str(port) != _DEFAULT_PORTS.get(scheme):
         netloc = f"{host}:{port}"

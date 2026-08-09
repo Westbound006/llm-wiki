@@ -98,6 +98,17 @@ class TestResolveConfined(unittest.TestCase):
             pathsafe.resolve_confined(self.root, "link.md")
         self.assertEqual(ctx.exception.code, "SYMLINK_TARGET")
 
+    def test_rejects_writing_through_dangling_symlink(self):
+        # A symlink whose target does not exist: .exists() is False for it,
+        # but .is_symlink() is still True. The guard must key off the latter.
+        link = self.root / "dangling.md"
+        link.symlink_to(self.root / "does-not-exist.md")
+        self.assertFalse(link.exists())
+        self.assertTrue(link.is_symlink())
+        with self.assertRaises(pathsafe.PathSafetyError) as ctx:
+            pathsafe.resolve_confined(self.root, "dangling.md")
+        self.assertEqual(ctx.exception.code, "SYMLINK_TARGET")
+
 
 class TestHashingAndAtomicWrite(unittest.TestCase):
     def setUp(self):
@@ -124,6 +135,19 @@ class TestHashingAndAtomicWrite(unittest.TestCase):
         pathsafe.atomic_write(target, "content")
         remaining = list(self.root.iterdir())
         self.assertEqual(remaining, [target])
+
+    def test_atomic_delete_rejects_dangling_symlink_instead_of_silent_noop(self):
+        link = self.root / "dangling.md"
+        link.symlink_to(self.root / "does-not-exist.md")
+        with self.assertRaises(pathsafe.PathSafetyError) as ctx:
+            pathsafe.atomic_delete(link)
+        self.assertEqual(ctx.exception.code, "SYMLINK_TARGET")
+        # The symlink entry itself must still be there -- rejected, not silently no-op'd.
+        self.assertTrue(link.is_symlink())
+
+    def test_atomic_delete_is_noop_on_genuinely_missing_path(self):
+        missing = self.root / "never-existed.md"
+        pathsafe.atomic_delete(missing)  # must not raise
 
 
 if __name__ == "__main__":

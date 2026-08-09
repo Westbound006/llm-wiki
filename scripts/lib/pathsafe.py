@@ -93,7 +93,10 @@ def resolve_confined(wiki_root: Path, rel_path: str) -> Path:
     if target_real_parent != root_real and not target_real_parent.startswith(root_real + os.sep):
         raise PathSafetyError("PATH_ESCAPE", f"resolved path escapes wiki root: {target}")
 
-    if target.exists() and target.is_symlink():
+    if target.is_symlink():
+        # is_symlink() is True for a dangling symlink too (it doesn't require
+        # the link target to exist) -- checking .exists() first would let a
+        # broken symlink slip past this guard.
         raise PathSafetyError("SYMLINK_TARGET", f"refusing to write through a symlink: {target}")
 
     return target
@@ -136,8 +139,11 @@ def atomic_write(path: Path, content: str, encoding: str = "utf-8") -> None:
 
 def atomic_delete(path: Path) -> None:
     path = Path(path)
-    if path.is_symlink() or not path.exists():
-        if path.exists():
-            raise PathSafetyError("SYMLINK_TARGET", f"refusing to delete a symlink: {path}")
+    if path.is_symlink():
+        # Checked before .exists(): a dangling symlink reports exists() ==
+        # False, which would otherwise fall through to the silent no-op
+        # below and leave the broken symlink entry on disk.
+        raise PathSafetyError("SYMLINK_TARGET", f"refusing to delete a symlink: {path}")
+    if not path.exists():
         return
     os.remove(path)

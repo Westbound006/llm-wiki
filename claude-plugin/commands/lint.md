@@ -46,7 +46,10 @@ Collect all tags across all files. Find near-duplicates. Check consistency betwe
 #### 6. C6: Coverage (Suggestion)
 Check that every raw source is referenced by at least one wiki article. Find orphan articles with no incoming links.
 
-#### 7. C7: Deep Checks (only if --deep)
+#### 7. C7: Source Independence (Warning, requires the provenance ledger)
+For each `confidence: high` article, check independent source count via `scripts/llm-wiki-provenance` (see `references/provenance.md`). Flag any that are single-sourced.
+
+#### 8. C8: Deep Checks (only if --deep)
 Use WebSearch to spot-check key claims. Identify stale content. Suggest new connections and articles.
 
 ### If --fix

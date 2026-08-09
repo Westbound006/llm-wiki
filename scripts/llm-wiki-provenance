@@ -42,24 +42,28 @@ def main() -> int:
 
     args = parser.parse_args()
 
-    if args.command == "normalize-url":
-        print(prov.normalize_url(args.url))
-        return 0
+    try:
+        if args.command == "normalize-url":
+            print(prov.normalize_url(args.url))
+            return 0
 
-    wiki_root = Path(getattr(args, "wiki", ".")).expanduser().resolve()
+        wiki_root = Path(getattr(args, "wiki", ".")).expanduser().resolve()
 
-    if args.command == "source" and args.source_command == "add":
-        result = prov.add_source(wiki_root, args.url, args.raw)
-        print(json.dumps(result, indent=2))
-        return 0
+        if args.command == "source" and args.source_command == "add":
+            result = prov.add_source(wiki_root, args.url, args.raw)
+            print(json.dumps(result, indent=2))
+            return 0
 
-    if args.command == "source" and args.source_command == "list":
-        print(json.dumps(prov.list_sources(wiki_root), indent=2))
-        return 0
+        if args.command == "source" and args.source_command == "list":
+            print(json.dumps(prov.list_sources(wiki_root), indent=2))
+            return 0
 
-    if args.command == "independence":
-        print(json.dumps(prov.independent_count(wiki_root, args.raw), indent=2))
-        return 0
+        if args.command == "independence":
+            print(json.dumps(prov.independent_count(wiki_root, args.raw), indent=2))
+            return 0
+    except (ValueError, OSError) as e:
+        print(json.dumps({"ok": False, "message": str(e)}), file=sys.stderr)
+        return 3
 
     return 2
 

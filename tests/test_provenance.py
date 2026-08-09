@@ -52,6 +52,18 @@ class TestNormalizeUrl(unittest.TestCase):
         b = prov.normalize_url("https://example.com/foo/bar")
         self.assertEqual(a, b)
 
+    def test_out_of_range_port_does_not_raise(self):
+        # urllib's .port accessor raises ValueError for a port outside
+        # 0-65535; normalize_url must degrade gracefully instead of crashing
+        # ingestion on a malformed, real-world URL.
+        result = prov.normalize_url("http://example.com:99999/path")
+        self.assertIn("example.com", result)
+        self.assertIn("/path", result)
+
+    def test_non_numeric_port_does_not_raise(self):
+        result = prov.normalize_url("http://example.com:abc/path")
+        self.assertIsInstance(result, str)
+
 
 class TestLedger(unittest.TestCase):
     def setUp(self):

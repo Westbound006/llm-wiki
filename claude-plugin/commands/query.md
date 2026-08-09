@@ -34,9 +34,10 @@ If wiki does not exist or has no compiled articles, stop: "No wiki found (or no 
 Fastest. For simple factual lookups.
 
 1. Read master `_index.md` and relevant category `_index.md` files
-2. Answer using ONLY the summaries and tags in the index tables
-3. Cite which index entries were used
-4. If the indexes don't contain enough to answer, say so and suggest re-running without `--quick`
+2. If a BM25 index exists at `.wiki-index/bm25.json` (see `references/retrieval.md`), also run `python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-retrieve" query --wiki "$WIKI" "<question>"` — it's a single local subprocess call, not a re-read of any article, so it stays cheap. If no index exists, skip this silently.
+3. Answer using ONLY the summaries and tags in the index tables (plus any retrieval snippet from step 2 — snippets are still index-level evidence, not a full article read)
+4. Cite which index entries (and any retrieval snippet) were used
+5. If neither the indexes nor retrieval contain enough to answer, say so and suggest re-running without `--quick`
 
 #### Standard (default)
 

@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 
 import transaction_core as tx  # noqa: E402
+from pathsafe import PathSafetyError  # noqa: E402
 
 
 def main() -> int:
@@ -57,6 +58,11 @@ def main() -> int:
             return 0
 
     except tx.TransactionError as e:
+        print(json.dumps({"ok": False, "code": e.code, "message": str(e)}), file=sys.stderr)
+        return 3
+    except PathSafetyError as e:
+        # Can surface from apply()/recover() writes even after inspect()
+        # passed, e.g. a symlink planted in the window between the two.
         print(json.dumps({"ok": False, "code": e.code, "message": str(e)}), file=sys.stderr)
         return 3
     except FileNotFoundError as e:

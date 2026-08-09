@@ -182,6 +182,31 @@ class TestApply(TransactionTestBase):
         tx.apply(bundle, self.root, report["approval_sha256"])
         self.assertFalse(self.existing.exists())
 
+    def test_apply_resumes_interrupted_pending_journal(self):
+        # Simulate an apply that wrote the journal and finished the write,
+        # but crashed before marking the journal "applied".
+        bundle = self.bundle(
+            [{"path": "wiki/concepts/foo.md", "mode": "edit", "expected_sha256": sha("old content\n"), "content": "resumed\n"}]
+        )
+        plan_hash = tx._plan_hash(bundle)
+        op_id = plan_hash[:16]
+        journal_dir = self.root / ".wiki-transactions"
+        journal_dir.mkdir()
+        journal = {
+            "op_id": op_id,
+            "operation_type": "test",
+            "approval_sha256": plan_hash,
+            "changes": bundle["changes"],
+            "status": "pending",
+        }
+        (journal_dir / f"{op_id}.json").write_text(json.dumps(journal))
+        self.existing.write_text("resumed\n")  # the write itself already landed
+
+        result = tx.apply(bundle, self.root, plan_hash)
+        self.assertEqual(result["status"], "applied")
+        journal_after = json.loads((journal_dir / f"{op_id}.json").read_text())
+        self.assertEqual(journal_after["status"], "applied")
+
 
 class TestRecover(TransactionTestBase):
     def test_recover_completes_pending_journal(self):
@@ -209,6 +234,37 @@ class TestRecover(TransactionTestBase):
 
     def test_recover_is_noop_with_no_pending_journals(self):
         self.assertEqual(tx.recover(self.root), [])
+
+    def test_recover_refuses_to_clobber_concurrent_modification(self):
+        # A transaction was pending against foo.md's original content, but
+        # before recovery runs, some other process wrote a THIRD version
+        # that is neither the pre-state nor the post-state.
+        bundle = self.bundle(
+            [{"path": "wiki/concepts/foo.md", "mode": "edit", "expected_sha256": sha("old content\n"), "content": "journal's new content\n"}]
+        )
+        plan_hash = tx._plan_hash(bundle)
+        op_id = plan_hash[:16]
+        journal_dir = self.root / ".wiki-transactions"
+        journal_dir.mkdir()
+        journal = {
+            "op_id": op_id,
+            "operation_type": "test",
+            "approval_sha256": plan_hash,
+            "changes": bundle["changes"],
+            "status": "pending",
+        }
+        (journal_dir / f"{op_id}.json").write_text(json.dumps(journal))
+
+        self.existing.write_text("someone else's concurrent edit\n")
+
+        result = tx.recover(self.root)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["status"], "conflict")
+        # The concurrent edit must survive untouched.
+        self.assertEqual(self.existing.read_text(), "someone else's concurrent edit\n")
+        # And the journal must stay pending, not be marked applied.
+        journal_after = json.loads((journal_dir / f"{op_id}.json").read_text())
+        self.assertEqual(journal_after["status"], "pending")
 
 
 if __name__ == "__main__":
