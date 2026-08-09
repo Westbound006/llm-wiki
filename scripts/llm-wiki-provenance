@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""CLI for the llm-wiki source provenance ledger.
+
+Usage:
+    llm-wiki-provenance normalize-url <url>
+    llm-wiki-provenance source add --wiki <path> --url <url> --raw <raw/type/slug.md>
+    llm-wiki-provenance source list --wiki <path>
+    llm-wiki-provenance independence --wiki <path> --raw <path> [--raw <path> ...]
+"""
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+
+import provenance_core as prov  # noqa: E402
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="llm-wiki-provenance")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_norm = sub.add_parser("normalize-url")
+    p_norm.add_argument("url")
+
+    p_source = sub.add_parser("source")
+    source_sub = p_source.add_subparsers(dest="source_command", required=True)
+
+    p_add = source_sub.add_parser("add")
+    p_add.add_argument("--wiki", required=True)
+    p_add.add_argument("--url", required=True)
+    p_add.add_argument("--raw", required=True, help="raw/type/slug.md path being registered")
+
+    p_list = source_sub.add_parser("list")
+    p_list.add_argument("--wiki", required=True)
+
+    p_indep = sub.add_parser("independence")
+    p_indep.add_argument("--wiki", required=True)
+    p_indep.add_argument("--raw", action="append", required=True, help="repeatable")
+
+    args = parser.parse_args()
+
+    if args.command == "normalize-url":
+        print(prov.normalize_url(args.url))
+        return 0
+
+    wiki_root = Path(getattr(args, "wiki", ".")).expanduser().resolve()
+
+    if args.command == "source" and args.source_command == "add":
+        result = prov.add_source(wiki_root, args.url, args.raw)
+        print(json.dumps(result, indent=2))
+        return 0
+
+    if args.command == "source" and args.source_command == "list":
+        print(json.dumps(prov.list_sources(wiki_root), indent=2))
+        return 0
+
+    if args.command == "independence":
+        print(json.dumps(prov.independent_count(wiki_root, args.raw), indent=2))
+        return 0
+
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

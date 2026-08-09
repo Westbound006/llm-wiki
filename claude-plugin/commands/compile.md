@@ -1,7 +1,7 @@
 ---
 description: "Compile raw sources into wiki articles. Synthesizes, cross-references, and organizes knowledge."
 argument-hint: "[--full] [--source <path>] [--topic <name>] [--wiki <name>] [--local]"
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*)
+allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), Bash(python3:*)
 ---
 
 ## Your task
@@ -41,8 +41,9 @@ If wiki does not exist, stop: "No wiki found. Run `/wiki init` first."
 
 5. **Write/Update articles**: Follow the protocol in `references/compilation.md`:
    - New articles: full frontmatter, abstract, body, See Also, Sources
-   - Updated articles: use Edit to integrate new information, update frontmatter dates
+   - Updated articles: use Edit to integrate new information, update frontmatter dates. For a `--full` recompile touching many existing articles at once, prefer batching the edits into one transaction (`references/operation-transactions.md`) instead of many independent Edit calls — one hash-verified, all-or-nothing apply instead of a partially-applied recompile if interrupted.
    - Every article must link to at least one other via See Also
+   - Check source independence before finalizing `confidence: high` — see `references/provenance.md`
 
 6. **Bidirectional links**: For every See Also link A→B, ensure B→A exists
 

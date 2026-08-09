@@ -57,6 +57,12 @@ Read `wiki/_index.md` and category indexes. For each key concept:
 
    When Phase 2b credibility scores are available, use them directly. When compiling without a preceding research phase (e.g., manual ingest → compile), assess credibility inline.
 
+   Before setting `high`, check independence, not just credibility score — see `references/provenance.md`:
+   ```bash
+   python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-provenance" independence --wiki "$WIKI" --raw <each path in this article's Sources section>
+   ```
+   If `independent_count < 2`, cap `confidence` at `medium` even if the single source scored 4+ on credibility — "multiple sources agree" requires the sources to actually be distinct, not the same page cited twice under different URLs.
+
 **For updated articles:**
 
 1. Read the existing article

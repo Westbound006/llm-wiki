@@ -1,7 +1,7 @@
 ---
 description: "Run health checks on the wiki. Find broken links, missing indexes, stale content, inconsistencies, and suggest improvements."
 argument-hint: "[--fix] [--deep] [--wiki <name>] [--local]"
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), WebSearch
+allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), Bash(python3:*), WebSearch
 ---
 
 ## Your task
@@ -51,7 +51,13 @@ Use WebSearch to spot-check key claims. Identify stale content. Suggest new conn
 
 ### If --fix
 
-For each fixable issue, apply the auto-fix from the rules table in `references/linting.md`. Report what was fixed.
+Read `skills/wiki-manager/references/operation-transactions.md` before fixing anything — auto-fixes edit or delete files that already exist, so they go through a transaction, not raw `Write`/`Edit`.
+
+1. For each fixable issue, compute the fix from the rules table in `references/linting.md`. Read each target file's current content and hash it (`sha256`) as the change's `expected_sha256`.
+2. Batch every fix for this lint run into one `llm-wiki.transaction.v1` bundle with `operation_type: "lint-fix"`.
+3. Inspect the bundle: `python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-transaction" inspect bundle.json --wiki "$WIKI"`. If any change reports `CONTENT_HASH_MISMATCH`, re-read that file, recompute the fix, and rebuild the bundle before proceeding.
+4. Apply: `python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-transaction" apply bundle.json --wiki "$WIKI" --approved-plan-sha256 "<hash from inspect>"`.
+5. Report the `changed_paths` from the apply result as what was fixed.
 
 IMPORTANT: Only auto-fix issues that have clear, unambiguous fixes (missing index entries, broken stats, etc.). Do NOT auto-fix content quality issues or rewrite articles.
 

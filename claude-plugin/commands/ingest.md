@@ -1,7 +1,7 @@
 ---
 description: "Ingest source material into the wiki. Accepts URLs, file paths, freeform text, or processes the inbox. Supports tweets via Grok MCP."
 argument-hint: "<url|filepath|\"text\"> [--type articles|papers|repos|notes|data] [--title \"Title\"] [--inbox] [--keep] [--wiki <name>] [--local] [--auto-classify]"
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), Bash(mv:*), Bash(basename:*), Bash(file:*), WebFetch, WebSearch
+allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), Bash(mv:*), Bash(basename:*), Bash(file:*), Bash(python3:*), WebFetch, WebSearch
 ---
 
 ## Your task
@@ -119,7 +119,8 @@ When `--inbox` is set and no `--wiki` was provided, classify items as a batch:
 ### For all sources
 
 1. Generate slug: `YYYY-MM-DD-descriptive-slug.md`
-2. Write source file to `raw/{type}/` with proper frontmatter:
+2. Register the source in the provenance ledger *before* writing the raw file: `python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-provenance" source add --wiki "$WIKI" --url "<source>" --raw "raw/{type}/{slug}.md"` (see `references/provenance.md`; non-URL sources like freeform text or a bare file path normalize to themselves). If the response has `"is_new": false`, this looks like a near-duplicate of `duplicate_of` — tell the user and ask whether to proceed as a distinct source or skip, rather than silently writing a second raw file for the same resource.
+3. Write source file to `raw/{type}/` with proper frontmatter:
    ```
    ---
    title: "Title"
@@ -130,9 +131,9 @@ When `--inbox` is set and no `--wiki` was provided, classify items as a batch:
    summary: "2-3 sentence summary"
    ---
    ```
-3. Update `raw/{type}/_index.md` — add row to Contents table
-4. Update `raw/_index.md` — add row
-5. Update master `_index.md` — increment source count, add to Recent Changes
-6. Append to `log.md`: `## [YYYY-MM-DD] ingest | Title (raw/type/slug.md)`
-7. Report: what was ingested, where saved, detected tags
-8. Check uncompiled source count. If 5+, suggest `/wiki:compile`
+4. Update `raw/{type}/_index.md` — add row to Contents table
+5. Update `raw/_index.md` — add row
+6. Update master `_index.md` — increment source count, add to Recent Changes
+7. Append to `log.md`: `## [YYYY-MM-DD] ingest | Title (raw/type/slug.md)`
+8. Report: what was ingested, where saved, detected tags
+9. Check uncompiled source count. If 5+, suggest `/wiki:compile`

@@ -1,0 +1,90 @@
+# Source Provenance Ledger
+
+## Why
+
+`credibility-scoring.md` scores how *good* a source is. This ledger tracks a
+different thing: source *identity* — whether two citations actually point at
+two different sources, or the same page cited two different ways
+(`http://example.com` vs `https://example.com:443/`, a percent-encoded path
+variant, a trailing slash). Without collapsing those first, an article can
+read as "3 independent sources agree" when it's really one page cited three
+times, which inflates the `confidence` tag beyond what the evidence supports.
+
+The ledger is additive and non-authoritative: it never changes what an
+article's `sources:` frontmatter says, and it never blocks ingestion. It
+gives compile and lint a number to reason with.
+
+## Registering a source (at ingest time)
+
+After writing a raw source file, register it:
+
+```bash
+python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-provenance" source add --wiki "$WIKI" \
+  --url "$SOURCE_URL_OR_PATH" --raw "raw/articles/2026-04-04-example.md"
+```
+
+Response:
+
+```json
+{"id": "2dce0a4c5044", "normalized": "https://example.com/foo", "is_new": true, "duplicate_of": null}
+```
+
+If `is_new` is `false`, `duplicate_of` names the raw source already
+registered under that normalized identity. **Stop and tell the user** before
+writing a new raw file: "This looks like the same source as
+`raw/articles/...` (cited as `<other URL spelling>`). Ingest anyway as a
+distinct source, or skip?" Only proceed to write the duplicate raw file if
+the user confirms it's genuinely a different resource (normalization is
+conservative but not infallible — e.g. a paywalled mirror at a different
+host is correctly treated as a different source even if it covers the same
+topic).
+
+## Checking independence (at compile / lint time)
+
+Before finalizing an article's `confidence` tag, check how many of its cited
+sources are actually distinct:
+
+```bash
+python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-provenance" independence --wiki "$WIKI" \
+  --raw raw/papers/a.md --raw raw/articles/b.md --raw raw/articles/c.md
+```
+
+```json
+{"cited_count": 3, "independent_count": 2, "unregistered": []}
+```
+
+Combine this with `credibility-scoring.md`'s scoring:
+
+- `confidence: high` requires `independent_count >= 2` in addition to the
+  existing credibility-score threshold. An article backed by one source cited
+  three ways is single-sourced no matter how high that source scores —
+  cap it at `medium`.
+- If `unregistered` is non-empty, those raw paths were never run through
+  `source add` (likely ingested before this ledger existed, or via a manual
+  `/wiki:ingest "text"` with no URL). Treat them as their own independent
+  identity — this ledger only ever *collapses* duplicates it can prove,
+  never invents ones the article didn't cite — but note in the lint report
+  that they're unverified so a future pass can register them retroactively.
+
+## URL normalization rules
+
+`normalize-url` collapses, in order: scheme/host case, default ports
+(`:443` on https, `:80` on http), IDNA-encoding of non-ASCII hosts,
+percent-encoding of *unreserved* characters only (`%7E` → `~`; `%2F` is left
+alone because decoding it would change the path's segment structure), and a
+single trailing slash on a non-root path. It drops the fragment (`#...`).
+Query strings are preserved as-is and not reordered — this is a deliberately
+conservative normalizer that only collapses spellings that are provably the
+same resource, not a general URL canonicalizer.
+
+Non-URL sources (bare file paths, `"MANUAL"`) pass through unchanged — they
+have no alternate spellings to collapse.
+
+## Ledger location
+
+`<wiki>/.wiki-provenance/sources.json` — one entry per distinct normalized
+identity, keyed by a short id derived from the identity hash. This is a
+derived cache like `.wiki-index/`, not canonical content; it can be rebuilt
+by re-running `source add` for every raw source's `source:` frontmatter
+field if it's ever lost, though history (`first_seen`) would not be
+recoverable.

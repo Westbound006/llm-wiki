@@ -50,6 +50,18 @@
 - [ ] No wiki article has an empty `sources` field
 - [ ] Articles with overlapping tags that don't link to each other via "See Also" — suggest connection
 - [ ] Orphan articles: no incoming "See Also" links from other articles
+- [ ] (Optional) If a BM25 index exists (`references/retrieval.md`), articles that score near-zero relevance against every other article's vocabulary are informational orphan candidates — supplements, never replaces, the link-based check above
+
+### C8: Source Independence (Warning, requires the provenance ledger)
+
+See `references/provenance.md`. For each `confidence: high` article, run:
+
+```bash
+python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-provenance" independence --wiki "$WIKI" --raw <each path in sources:>
+```
+
+- [ ] `independent_count >= 2` for every `confidence: high` article. If not, flag it: the article is single-sourced regardless of the credibility score its one source received, and its `confidence` tag should be capped at `medium` until a second independent source is added.
+- [ ] Report any `unregistered` raw paths so a future ingest/compile pass can register them.
 
 ### C7: Deep Checks (Suggestion, --deep only)
 

@@ -18,6 +18,12 @@ tools:
   - WebSearch
 ---
 
+See [references/operation-transactions.md](references/operation-transactions.md),
+[references/provenance.md](references/provenance.md), and
+[references/retrieval.md](references/retrieval.md) for the transaction core,
+source provenance ledger, and local BM25 retrieval index. The scripts backing
+them live in `scripts/` under this plugin's root (`$CLAUDE_PLUGIN_ROOT`).
+
 # LLM Wiki Manager
 
 You manage an LLM-compiled knowledge base. Source documents are ingested into `raw/`, then incrementally compiled into a wiki of interconnected markdown articles. Claude Code is both the compiler and the query engine — no Obsidian, no external tools.
@@ -118,7 +124,7 @@ Automatically run a quick structural check when any of these triggers occur:
 
 ### Quick Structure Check (lightweight, runs inline — not a full lint)
 
-1. **Hub integrity**: The hub (`~/wiki/`) should ONLY contain `wikis.json`, `_index.md`, `log.md`, and `topics/`. If `raw/`, `wiki/`, `output/`, `inbox/`, or `config.md` exist at the hub level → delete them (they are traps for misplaced content).
+1. **Hub integrity**: The hub (`~/wiki/`) should ONLY contain `wikis.json`, `_index.md`, `log.md`, and `topics/`. If `raw/`, `wiki/`, `output/`, `inbox/`, or `config.md` exist at the hub level, this is a delete of possibly real content the user put there, not a trivial index fix — do not `rm -rf` it inline. List the directory first. If it contains anything beyond auto-generated `_index.md` stubs, stop and tell the user exactly what was found (file count, a few sample paths) and ask before deleting anything — a misplaced `wiki/` full of real articles is exactly the case this check exists to catch, and silently deleting it would be the trap, not the fix. If it truly contains only stub `_index.md` files, delete each one through a `delete` transaction (`references/operation-transactions.md`, one change per file, hash-verified) and then remove the now-empty directory with `rmdir` (which only ever succeeds on an empty directory, so it can't silently take anything with it).
 
 2. **Index freshness**: For the active topic wiki, compare actual file count in `wiki/concepts/`, `wiki/topics/`, `wiki/references/` against the rows in their `_index.md`. If mismatched → auto-fix by adding missing entries or removing dead ones.
 

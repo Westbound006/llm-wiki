@@ -67,6 +67,15 @@ The `inbox/` directory is a drop zone. Users dump files there via Finder, `cp`, 
 4. Example: "Attention Is All You Need" → `2026-04-04-attention-is-all-you-need.md`
 5. If a file with that slug already exists, append `-2`, `-3`, etc.
 
+## Provenance Registration
+
+Before writing the raw source file, register it in the provenance ledger (see
+`references/provenance.md`) so later compile/lint passes can tell whether an
+article's cited sources are actually independent or the same page cited
+under different URL spellings. A `duplicate_of` response means stop and ask
+the user before creating a second raw file for what looks like the same
+resource.
+
 ## Post-Ingestion Index Updates
 
 After writing each source file, update indexes in order:

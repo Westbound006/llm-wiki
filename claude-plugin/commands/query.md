@@ -1,7 +1,7 @@
 ---
 description: "Ask questions against the compiled wiki. Supports three depth levels: quick (indexes only), standard (full articles), deep (everything + raw + sibling wikis). Answers from wiki content only, with citations."
 argument-hint: "<question> [--quick] [--deep] [--raw] [--wiki <name>] [--local]"
-allowed-tools: Read, Glob, Grep, Bash(ls:*), Edit
+allowed-tools: Read, Glob, Grep, Bash(ls:*), Bash(python3:*), Edit
 ---
 
 ## Your task
@@ -46,6 +46,7 @@ Balanced. For most questions.
    - Read master `_index.md` → identify which categories are relevant
    - Read those category `_index.md` files → match summaries and tags to the question
    - Identify 3-8 most relevant articles
+   - If a BM25 index exists at `.wiki-index/bm25.json` (see `references/retrieval.md`), also run `python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-retrieve" query --wiki "$WIKI" "<question>"` and add any high-scoring article not already found via the index to the candidate set — the question's wording doesn't always overlap the index summaries. If no index exists, skip this silently; it's supplementary, not required.
 
 2. **Read relevant articles**: Read the identified articles in full. Follow "See Also" links if they appear directly relevant.
 
@@ -66,7 +67,7 @@ Most thorough. For complex questions requiring cross-referencing.
 
 2. **Read all relevant articles**: Read every article that could be relevant (err on the side of reading more). Follow ALL "See Also" links, even tangentially related ones.
 
-3. **Full-text search**: Grep `wiki/` AND `raw/` for key terms, synonyms, and related concepts
+3. **Full-text search**: Grep `wiki/` AND `raw/` for key terms, synonyms, and related concepts. If a BM25 index exists (`references/retrieval.md`), also run a retrieval query and treat its `stale_paths` warning as a cue to rebuild before trusting the result set for this depth level — deep answers are the highest-stakes place to notice a stale index.
 
 4. **Read raw sources**: Read any raw sources that seem relevant but may not be fully compiled into articles yet
 

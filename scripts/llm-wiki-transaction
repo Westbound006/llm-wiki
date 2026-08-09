@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""CLI for llm-wiki recoverable operation transactions.
+
+Usage:
+    llm-wiki-transaction inspect <bundle.json> --wiki <path>
+    llm-wiki-transaction apply <bundle.json> --wiki <path> --approved-plan-sha256 <hash>
+    llm-wiki-transaction recover --wiki <path>
+
+Exit codes: 0 ok, 2 usage error, 3 validation/precondition failure.
+"""
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+
+import transaction_core as tx  # noqa: E402
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="llm-wiki-transaction")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_inspect = sub.add_parser("inspect")
+    p_inspect.add_argument("bundle")
+    p_inspect.add_argument("--wiki", required=True)
+
+    p_apply = sub.add_parser("apply")
+    p_apply.add_argument("bundle")
+    p_apply.add_argument("--wiki", required=True)
+    p_apply.add_argument("--approved-plan-sha256", required=True)
+
+    p_recover = sub.add_parser("recover")
+    p_recover.add_argument("--wiki", required=True)
+
+    args = parser.parse_args()
+    wiki_root = Path(args.wiki).expanduser().resolve()
+
+    try:
+        if args.command == "inspect":
+            bundle = tx.load_bundle(Path(args.bundle))
+            report = tx.inspect(bundle, wiki_root)
+            print(json.dumps(report, indent=2))
+            return 0 if report["ok"] else 3
+
+        if args.command == "apply":
+            bundle = tx.load_bundle(Path(args.bundle))
+            result = tx.apply(bundle, wiki_root, args.approved_plan_sha256)
+            print(json.dumps(result, indent=2))
+            return 0
+
+        if args.command == "recover":
+            result = tx.recover(wiki_root)
+            print(json.dumps(result, indent=2))
+            return 0
+
+    except tx.TransactionError as e:
+        print(json.dumps({"ok": False, "code": e.code, "message": str(e)}), file=sys.stderr)
+        return 3
+    except FileNotFoundError as e:
+        print(json.dumps({"ok": False, "code": "NOT_FOUND", "message": str(e)}), file=sys.stderr)
+        return 2
+
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
