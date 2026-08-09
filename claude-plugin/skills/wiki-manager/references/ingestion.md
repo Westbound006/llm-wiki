@@ -55,7 +55,7 @@ The `inbox/` directory is a drop zone. Users dump files there via Finder, `cp`, 
    - `.pdf` files → create a metadata stub, note the file path for reference
    - `.json`, `.csv`, `.tsv` → ingest as data
    - Other files → create a metadata stub noting file type and path
-3. Move each processed file to `inbox/.processed/` (or delete if user did not pass `--keep`)
+3. Move each processed file to `inbox/.processed/`. Never delete an original — this is unconditional, not gated behind a flag. Ingestion only ever copies the file's *content* into `raw/`; the original file that was physically dropped into `inbox/` must still exist somewhere on disk afterward, byte-for-byte, so a bad extraction or misclassification is always recoverable from `.processed/` rather than gone.
 4. Report each item processed
 5. If 5+ items were processed, suggest: "You've ingested N new sources. Want me to compile? Run `/wiki:compile`"
 

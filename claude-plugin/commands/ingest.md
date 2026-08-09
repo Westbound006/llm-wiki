@@ -1,6 +1,6 @@
 ---
 description: "Ingest source material into the wiki. Accepts URLs, file paths, freeform text, or processes the inbox. Supports tweets via Grok MCP."
-argument-hint: "<url|filepath|\"text\"> [--type articles|papers|repos|notes|data] [--title \"Title\"] [--inbox] [--keep] [--wiki <name>] [--local] [--auto-classify]"
+argument-hint: "<url|filepath|\"text\"> [--type articles|papers|repos|notes|data] [--title \"Title\"] [--inbox] [--wiki <name>] [--local] [--auto-classify]"
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), Bash(mv:*), Bash(basename:*), Bash(file:*), Bash(python3:*), WebFetch, WebSearch
 ---
 
@@ -22,8 +22,7 @@ If the resolved wiki does not exist, stop: "No wiki found. Run `/wiki init` firs
 
 ### Parse $ARGUMENTS
 
-- **--inbox**: Process all files in the wiki's `inbox/` directory
-- **--keep**: When processing inbox, keep originals (move to .processed/ instead of deleting)
+- **--inbox**: Process all files in the wiki's `inbox/` directory. Every processed file is moved to `inbox/.processed/` — never deleted, unconditionally, no flag needed. The original document a user dropped into the inbox always stays recoverable there.
 - **--type**: Force source type (articles, papers, repos, notes, data). Default: auto-detect.
 - **--title**: Override extracted title
 - **--auto-classify**: For single items, classify into the best-matching topic wiki instead of requiring `--wiki`. Always active for `--inbox` when no `--wiki` is set.
@@ -36,7 +35,7 @@ Follow the inbox processing protocol from `references/ingestion.md`:
 1. Scan `inbox/` for files (exclude `.processed/` and hidden files)
 2. If empty, report: "Inbox is empty. Drop files into `<wiki-path>/inbox/` and run again."
 3. Process each file according to its type
-4. Move processed files to `inbox/.processed/` (unless `--keep`, then copy)
+4. Move each processed file to `inbox/.processed/`. This step is unconditional — always a move, never a delete, no flag required. The original stays byte-for-byte in `.processed/`, safe if the extraction or classification was wrong.
 5. Update all indexes
 6. Report summary
 7. If 5+ items processed, suggest compilation
