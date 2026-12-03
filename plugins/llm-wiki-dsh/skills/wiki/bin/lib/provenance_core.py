@@ -3,8 +3,8 @@
 Two problems this solves:
 
 1. The same source can be cited under spellings that look different but are
-   the same resource (http vs https, default port, trailing slash, percent-
-   encoding, IDN host). Without normalizing identity first, an article can
+   the same resource (host case, default port, trailing slash, percent-
+   encoding, IDN host). http and https are deliberately NOT merged. Without normalizing identity first, an article can
    look "corroborated by 3 sources" when it's really the same page cited
    three ways.
 

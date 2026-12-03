@@ -14,7 +14,7 @@ Claude form `"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance"`. Python 3 stdlib o
 The credibility scoring in `research-infrastructure.md` (used by `/wiki:research` Phase 2b) scores how *good* a source is. This ledger tracks a
 different thing: source *identity* — whether two citations actually point at
 two different sources, or the same page cited two different ways
-(`http://example.com` vs `https://example.com:443/`, a percent-encoded path
+(`https://Example.com/a/` vs `https://example.com:443/a`, a percent-encoded path
 variant, a trailing slash). Without collapsing those first, an article can
 read as "3 independent sources agree" when it's really one page cited three
 times, which inflates the `confidence` tag beyond what the evidence supports.
@@ -76,7 +76,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" independence --wiki "$WI
 ```
 
 Pass every path in the article's `sources:` exactly as written (repeated
-entries collapse automatically). If `sources:` is empty (`[]`) or missing,
+entries collapse in `independent_count`; `cited_count` still counts them). If `sources:` is empty (`[]`) or missing,
 run the command with **no** `--raw` at all: it returns `cited_count: 0`,
 `independent_count: 0`, `below_threshold: true`. Never skip such an article —
 a `high` rating with no cited sources is the clearest single-source case.
@@ -103,7 +103,8 @@ Combine this with that credibility scoring:
 percent-encoding of *unreserved* characters only (`%7E` → `~`; `%2F` is left
 alone because decoding it would change the path's segment structure), and a
 single trailing slash on a non-root path. It drops the fragment (`#...`).
-Query strings are preserved as-is and not reordered — this is a deliberately
+`http://` and `https://` are deliberately kept as different identities (a
+site can serve different content on each). Query strings are preserved as-is and not reordered — this is a deliberately
 conservative normalizer that only collapses spellings that are provably the
 same resource, not a general URL canonicalizer.
 
