@@ -268,6 +268,10 @@ def list_sources(wiki_root: Path) -> list:
     return sorted(ledger["sources"].values(), key=lambda s: s["first_seen"])
 
 
+# confidence: high needs at least this many independent source identities (C21).
+INDEPENDENCE_THRESHOLD = 2
+
+
 def independent_count(wiki_root: Path, raw_paths: list) -> dict:
     """Given a list of raw/ source paths cited by one article (its `sources:`
     frontmatter list), return how many distinct normalized source identities
@@ -294,5 +298,6 @@ def independent_count(wiki_root: Path, raw_paths: list) -> dict:
     return {
         "cited_count": len(raw_paths),
         "independent_count": len(identities),
+        "below_threshold": len(identities) < INDEPENDENCE_THRESHOLD,
         "unregistered": unregistered,
     }

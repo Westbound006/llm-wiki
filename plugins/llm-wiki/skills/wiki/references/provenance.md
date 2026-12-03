@@ -72,12 +72,19 @@ python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" independence --wiki "$WI
 ```
 
 ```json
-{"cited_count": 3, "independent_count": 2, "unregistered": []}
+{"cited_count": 3, "independent_count": 2, "below_threshold": false, "unregistered": []}
 ```
+
+Pass every path in the article's `sources:` exactly as written (repeated
+entries collapse automatically). If `sources:` is empty (`[]`) or missing,
+run the command with **no** `--raw` at all: it returns `cited_count: 0`,
+`independent_count: 0`, `below_threshold: true`. Never skip such an article —
+a `high` rating with no cited sources is the clearest single-source case.
+`below_threshold` is `true` whenever `independent_count < 2`.
 
 Combine this with that credibility scoring:
 
-- `confidence: high` requires `independent_count >= 2` in addition to the
+- `confidence: high` requires `independent_count >= 2` (`below_threshold: false`) in addition to the
   existing credibility-score threshold. An article backed by one source cited
   three ways is single-sourced no matter how high that source scores —
   cap it at `medium`.
