@@ -346,6 +346,12 @@ When answering queries, note confidence levels. When linting, flag `low` confide
 
 Track uncompiled sources by comparing `raw/_index.md` ingestion dates against the last compile date in `_index.md`. If 5+ uncompiled sources exist after an ingestion, suggest: "You have N uncompiled sources. Ask me to compile them."
 
+## Transactions, Provenance, and Retrieval
+
+- [references/operation-transactions.md](references/operation-transactions.md): edits or deletes of existing files (e.g. `lint --fix`, Guardian auto-fixes) go through `"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-transaction"` (dry-run `inspect` -> hash-verified `apply` -> `recover`), never inline `rm`/overwrite.
+- [references/provenance.md](references/provenance.md): source identity ledger and independent-source counting (`llm-wiki-provenance`); used by ingest, compile, and lint.
+- [references/retrieval.md](references/retrieval.md): optional local BM25 index (`llm-wiki-retrieve`) used as a supplementary fast path by `/wiki:query`.
+
 ## Structural Guardian
 
 Automatically run a quick structural check when any of these triggers occur:
@@ -359,7 +365,7 @@ Automatically run a quick structural check when any of these triggers occur:
 
 ### Quick Structure Check (lightweight, runs inline — not a full lint)
 
-1. **Hub integrity**: The hub (HUB) should ONLY contain `wikis.json`, `_index.md`, `log.md`, `topics/`, and optional `.sessions/` and `.skills/`. Validate `.skills/` against the instruction-only package and active-topic allowlist contract. If `raw/`, `wiki/`, `inventory/`, `datasets/`, `output/`, `inbox/`, or `config.md` exist at the hub level → **warn, do not delete**. These may hold user data from an older wiki layout. Suggest running the lint --fix workflow, which will move contents to the appropriate topic wiki, repair archive registry drift, or quarantine to `inbox/.unknown/` per C11/C12/C16/C17/C19 in `references/linting.md`.
+1. **Hub integrity**: The hub (HUB) should ONLY contain `wikis.json`, `_index.md`, `log.md`, `topics/`, and optional `.sessions/` and `.skills/`. Validate `.skills/` against the instruction-only package and active-topic allowlist contract. If `raw/`, `wiki/`, `inventory/`, `datasets/`, `output/`, `inbox/`, or `config.md` exist at the hub level → **warn, do not delete** (any deletion that is ever approved must go through a hash-verified transaction, see `references/operation-transactions.md`). These may hold user data from an older wiki layout. Suggest running the lint --fix workflow, which will move contents to the appropriate topic wiki, repair archive registry drift, or quarantine to `inbox/.unknown/` per C11/C12/C16/C17/C19 in `references/linting.md`.
 
 2. **Index freshness**: For the active topic wiki, compare actual file counts in `raw/`, `wiki/`, `inventory/`, and `datasets/` subdirectories against the rows in their `_index.md`. Ignore maintenance/report areas such as `.librarian/` and `.audit/`. If mismatched → auto-fix by regenerating the affected directory index from frontmatter and removing dead entries.
 

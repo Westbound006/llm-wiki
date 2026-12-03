@@ -527,7 +527,22 @@ Validates the hub-level archive lifecycle described in `archive.md`.
 identity mismatch may indicate the path points at a different corpus. Never
 choose a winner during lint.
 
+### C21: Source Independence (Warning)
+
+See `references/provenance.md`. For each `confidence: high` article:
+
+```bash
+"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" independence --wiki "$WIKI" --raw <each path in sources:>
+```
+
+- [ ] `independent_count >= 2` for every `confidence: high` article. Otherwise it is single-sourced regardless of the credibility score of its one source; cap at `medium`.
+- [ ] Report any `unregistered` raw paths as unverified so a later pass can register them.
+
+**Auto-fix**: set `confidence: medium` (frontmatter edit only, via the transaction helper). Never raise confidence automatically.
+
 ## Auto-Fix Rules (when --fix is set)
+
+**Transactions**: any `--fix` action performed by the agent that edits, moves, or deletes an existing file (every row below except purely additive creates) goes through the transaction helper — dry-run `inspect`, hash-verified `apply`, journal `recover` — per `references/operation-transactions.md`, batched into one `operation_type: "lint-fix"` bundle. This complements, and does not replace, the deterministic `llm-wiki lint` CLI and its `--fail-on` gate.
 
 | Issue | Auto-Fix Action |
 |-------|----------------|
@@ -566,6 +581,7 @@ choose a winner during lint.
 | **C18** Compiled article missing sources | **Warn only** — surface with the suggested commands. Do not auto-add `compiled-from: conversation` (that's a provenance claim that requires human judgment) and do not auto-recompile (would synthesize fake sources). |
 | **C19** Archived topic registry drift | Repair only unambiguous `wikis.json` path/status drift. Do not move topic directories during lint |
 | **C20** Engine or identity mismatch | **Never auto-fix** — engine pins and corpus identity require an explicit user decision |
+| **C21** `confidence: high` with `independent_count < 2` | Cap at `confidence: medium` (via transaction) |
 | **C19** Active/archive topic collision | Warn only — user must decide which directory wins |
 
 ## Report Format

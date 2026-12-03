@@ -100,6 +100,12 @@ Read `wiki/_index.md` and category indexes. For each key concept:
    - `medium`: single credible source (score 2-3), OR multiple sources partially agree, OR recent findings not yet replicated
    - `low`: single non-peer-reviewed source (score 0-1), OR sources disagree, OR anecdotal only
 
+   **Independence cap**: before setting `high`, check how many of the article's cited sources are actually distinct (see `references/provenance.md`):
+   ```bash
+   "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" independence --wiki "$WIKI" --raw <each path in this article's sources:>
+   ```
+   If `independent_count < 2`, cap `confidence` at `medium` regardless of credibility score — one page cited under several URL spellings is single-sourced. Unregistered raw paths count as their own identity; note them as unverified.
+
    When Phase 2b credibility scores are available, use them directly. When compiling without a preceding research phase (e.g., manual ingest → compile), assess credibility inline.
 
 When creating or updating a wiki article, set `volatility` and update `updated`. Default `volatility` to `warm`. Do **not** set or advance `verified`: that field records an explicit human confirmation after review, not compilation activity. The full rubric — what each tier means, when to use it, how the decay differs — lives in `references/wiki-structure.md` § Volatility Classification. The short version: news/trends sources → `hot`, foundational/historical sources → `cold`, everything else → `warm` (the safe default). The author can override during review.

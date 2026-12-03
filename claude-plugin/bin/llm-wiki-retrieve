@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""CLI for the llm-wiki local BM25 retrieval index.
+
+Usage:
+    llm-wiki-retrieve build --wiki <path>
+    llm-wiki-retrieve query --wiki <path> "<question>" [--top-k N]
+    llm-wiki-retrieve status --wiki <path>
+
+Semantic reranking is intentionally not implemented in this version -- results
+are always plain deterministic BM25 order. A caller that wants reranking
+should say so explicitly rather than have this tool silently pretend to
+provide it.
+"""
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+
+import bm25_core as bm25  # noqa: E402
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="llm-wiki-retrieve")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_build = sub.add_parser("build")
+    p_build.add_argument("--wiki", required=True)
+
+    p_query = sub.add_parser("query")
+    p_query.add_argument("--wiki", required=True)
+    p_query.add_argument("text")
+    p_query.add_argument("--top-k", type=int, default=8)
+
+    p_status = sub.add_parser("status")
+    p_status.add_argument("--wiki", required=True)
+
+    args = parser.parse_args()
+    wiki_root = Path(args.wiki).expanduser().resolve()
+
+    try:
+        if args.command == "build":
+            index = bm25.build_index(wiki_root)
+            path = bm25.save_index(wiki_root, index)
+            print(json.dumps({"ok": True, "index_path": str(path), "n_docs": index["n_docs"]}, indent=2))
+            return 0
+
+        if args.command == "status":
+            index = bm25.load_index(wiki_root)
+            stale = bm25.check_stale(wiki_root, index)
+            print(json.dumps({"built": index["built"], "n_docs": index["n_docs"], "stale_paths": stale}, indent=2))
+            return 0
+
+        if args.command == "query":
+            index = bm25.load_index(wiki_root)
+            stale = bm25.check_stale(wiki_root, index)
+            result = bm25.query(index, args.text, top_k=args.top_k)
+            result["stale_paths"] = stale
+            if stale:
+                result["warning"] = (
+                    "index is stale for the paths listed; results may miss recent "
+                    "edits. Run 'llm-wiki-retrieve build' to refresh."
+                )
+            print(json.dumps(result, indent=2))
+            return 0
+
+    except (FileNotFoundError, ValueError) as e:
+        print(json.dumps({"ok": False, "message": str(e)}), file=sys.stderr)
+        return 3
+
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

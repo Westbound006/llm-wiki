@@ -1,7 +1,7 @@
 ---
 description: "Ingest source material into an active wiki. Accepts URLs, file paths, PDFs, freeform text, or processes the inbox. Supports tweets via Grok MCP."
-argument-hint: "<url|filepath|\"text\"> [--type articles|papers|repos|notes|data] [--raw-subdir <path>] [--title \"Title\"] [--inbox] [--keep] [--wiki <name>] [--local] [--auto-classify] [--new-topic <name>] [--project <slug>] [--include-archived]"
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), Bash(mv:*), Bash(mkdir:*), Bash(basename:*), Bash(file:*), Bash(curl:*), Bash(mktemp:*), Bash(rm:*), Bash(pdftotext:*), Bash(python3:*), WebFetch, WebSearch
+argument-hint: "<url|filepath|\"text\"> [--type articles|papers|repos|notes|data] [--raw-subdir <path>] [--title \"Title\"] [--inbox] [--wiki <name>] [--local] [--auto-classify] [--new-topic <name>] [--project <slug>] [--include-archived]"
+allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), Bash(mv:*), Bash(mkdir:*), Bash(basename:*), Bash(file:*), Bash(curl:*), Bash(mktemp:*), Bash(rm:*), Bash(pdftotext:*), Bash(python3:*), Bash(${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance:*), WebFetch, WebSearch
 ---
 
 ## Your task
@@ -73,8 +73,7 @@ There is no ambient project focus — pass `--project` explicitly when you want 
 ### Parse $ARGUMENTS
 
 - **--new-topic <name>**: Create a new topic wiki and ingest the source into it. Works from any directory. Derives the wiki slug from the name (e.g., "knives" → `knives`, "machine learning" → `machine-learning`).
-- **--inbox**: Process all files in the wiki's `inbox/` directory
-- **--keep**: When processing inbox, keep originals (move to .processed/ instead of deleting)
+- **--inbox**: Process all files in the wiki's `inbox/` directory. Every processed file is moved to `inbox/.processed/` — never deleted, unconditionally, no flag needed.
 - **--type**: Force source type (articles, papers, repos, notes, data). Default: auto-detect.
 - **--raw-subdir <path>**: Place the source in an optional namespace below its
   type, such as `--type articles --raw-subdir news/daily`. Reject absolute
@@ -94,7 +93,7 @@ Follow the inbox processing protocol from `references/ingestion.md`:
 1. Scan `inbox/` for files (exclude `.processed/` and hidden files)
 2. If empty, report: "Inbox is empty. Drop files into `<wiki-path>/inbox/` and run again."
 3. Process each file according to its type
-4. Move processed files to `inbox/.processed/` (unless `--keep`, then copy)
+4. Move each processed file to `inbox/.processed/`. Always a move, never a delete, no flag required — the original stays recoverable there if extraction or classification was wrong.
 5. Update all indexes
 6. Report summary
 7. If 5+ items processed, suggest compilation
@@ -191,7 +190,10 @@ When `--inbox` is set and no `--wiki` was provided, classify items as a batch:
 ### For all sources
 
 1. Generate slug: `YYYY-MM-DD-descriptive-slug.md`
-2. Write the source to `raw/{type}/` or
+2. Provenance check (see `references/provenance.md`): before writing the raw file, register the source:
+   `python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" source add --wiki "$WIKI" --url "<source>" --raw "raw/{type}/{slug}.md"`
+   (non-URL sources such as freeform text or a bare file path pass through unchanged). If the response has `"is_new": false`, the source normalizes to one already in the ledger (`duplicate_of`) — tell the user and ask whether to ingest as a distinct source or skip, rather than silently writing a second raw file.
+3. Write the source to `raw/{type}/` or
    `raw/{type}/{raw-subdir}/` when explicitly requested, with proper
    frontmatter:
    ```
@@ -204,10 +206,10 @@ When `--inbox` is set and no `--wiki` was provided, classify items as a batch:
    summary: "2-3 sentence summary"
    ---
    ```
-3. Update the destination `_index.md`, every containing raw namespace/type
+4. Update the destination `_index.md`, every containing raw namespace/type
    index, `raw/_index.md`, and master `_index.md` (best-effort — if skipped or
    interrupted, the next read will rebuild from file frontmatter. See
    `references/indexing.md` Derived Index Protocol.)
-4. Append to `log.md`: `## [YYYY-MM-DD] ingest | Title (raw/type/slug.md)`
-7. Report: what was ingested, where saved, detected tags
-8. Check uncompiled source count. If 5+, suggest `/wiki:compile`
+5. Append to `log.md`: `## [YYYY-MM-DD] ingest | Title (raw/type/slug.md)`
+6. Report: what was ingested, where saved, detected tags
+7. Check uncompiled source count. If 5+, suggest `/wiki:compile`

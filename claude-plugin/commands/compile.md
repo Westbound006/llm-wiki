@@ -1,7 +1,7 @@
 ---
 description: "Compile raw sources into wiki articles. Synthesizes, cross-references, and organizes active knowledge."
 argument-hint: "[--full] [--source <path>] [--topic <name>] [--include-archived] [--wiki <name>] [--local]"
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), Bash(mv:*), Bash(mkdir:*)
+allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), Bash(mv:*), Bash(mkdir:*), Bash(${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance:*), Bash(${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-transaction:*)
 ---
 
 ## Your task
@@ -56,7 +56,9 @@ raw sources to update active articles.
 5. **Write/Update articles**: Follow the protocol in `references/compilation.md` and core principle #9 (chunked writes):
    - New articles: Write frontmatter + abstract first, then Edit to append body, See Also, Sources
    - Updated articles: use Edit to integrate new information, update frontmatter dates
+   - For a `--full` recompile rewriting many existing articles, prefer one batched transaction (`references/operation-transactions.md`: inspect, hash-verified apply, recover) over many independent Edit calls
    - Every article must link to at least one other via See Also
+   - Confidence cap: before finalizing `confidence: high`, run `"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" independence --wiki "$WIKI" --raw <each sources: path>`; if `independent_count < 2`, cap at `medium` (see `references/provenance.md`)
 
 5.5. **Self-validation pass**: For every article touched in step 5 (new or updated), re-read the frontmatter and verify:
    - `sources:` is a non-empty list resolving to existing raw files, OR `compiled-from: conversation` is set

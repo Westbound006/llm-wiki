@@ -20,6 +20,7 @@ cp -R "$SOURCE_SKILL/." "$TARGET_SKILL/"
 mkdir -p "$TARGET_SKILL/bin"
 cp "$LOCAL_HELPER" "$TARGET_SKILL/bin/llm-wiki"
 chmod 0755 "$TARGET_SKILL/bin/llm-wiki"
+"$ROOT/scripts/bundle-extra-helpers.sh" "$TARGET_SKILL/bin"
 
 python3 - "$TARGET_SKILL/SKILL.md" <<'PY'
 import sys

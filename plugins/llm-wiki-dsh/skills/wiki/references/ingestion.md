@@ -327,7 +327,7 @@ The `inbox/` directory is a drop zone. Users dump files there via Finder, `cp`, 
    - `.json`, `.csv`, `.tsv` → ingest as data, or hand off to
      `ingest-collection --adapter csv-messages` for per-message sources
    - Other files → create a metadata stub noting file type and path
-3. Move each processed file to `inbox/.processed/` (or delete if user did not pass `--keep`)
+3. Move each processed file to `inbox/.processed/`. Never delete an original — this is unconditional, with no flag. Ingestion only copies the file's *content* into `raw/`; the dropped original must remain byte-for-byte in `.processed/` so a bad extraction or misclassification is recoverable.
 4. Report each item processed
 5. If 5+ items were processed, suggest: "You've ingested N new sources. Want me to compile? Run `/wiki:compile`"
 
@@ -342,6 +342,15 @@ The `inbox/` directory is a drop zone. Users dump files there via Finder, `cp`, 
    file already exists with spaces, title case, or upstream naming, do not
    rename it during later maintenance; provenance workflows resolve exact paths
    and slug fallbacks per `wiki-structure.md` Source Reference Resolution.
+
+## Provenance Registration
+
+Before writing the raw source file, register it in the provenance ledger (see
+`references/provenance.md`) with `python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" source add --wiki "$WIKI" --url "<source>" --raw "raw/<type>/<slug>.md"`,
+so compile/lint can tell independent sources from one page cited under
+different URL spellings. If the response has `"is_new": false`
+(`duplicate_of` names the existing raw source), stop and ask the user before
+creating a second raw file for what looks like the same resource.
 
 ## Post-Ingestion Index Updates
 

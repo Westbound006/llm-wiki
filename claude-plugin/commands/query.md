@@ -24,25 +24,37 @@ or append to `log.md`.
 - `--with <wiki>`: use an active supplementary wiki as secondary context.
 - `--wiki <name>` and `--local`: select the primary wiki.
 
+## Optional BM25 Retrieval (supplementary, read-only)
+
+If `<wiki>/.wiki-index/bm25.json` exists, run
+`"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-retrieve" query --wiki "$WIKI" "<question>"`
+(optional `--top-k N`; see `references/retrieval.md`) and add high-scoring
+articles that index navigation did not surface to the candidate set. Its
+snippets are index-level evidence until the article is read. If no index
+exists, skip silently. Never run `build` from query: if results report
+`stale_paths`, note that the index may be stale, verify against the exact
+files, and suggest `llm-wiki-retrieve build` afterward. Query stays read-only.
+
 ## Depth
 
 ### Quick
 
 Read the primary `_index.md` and only the relevant branch indexes. Answer from
-their summaries and tags. If they are insufficient, say so and recommend the
-standard mode. Cite the index paths used.
+their summaries and tags (plus any BM25 snippet). If they are insufficient, say
+so and recommend the standard mode. Cite the index paths used.
 
 ### Standard
 
 Use the query-lite protocol: master index, relevant branch index, then the
 minimum exact articles. Use one bounded Grep only when indexes miss a likely
-match. Follow directly relevant See Also links. Cite exact files and surface
+match; BM25 candidates, when available, come first. Follow directly relevant See Also links. Cite exact files and surface
 confidence or evidence gaps that affect the answer.
 
 ### Deep
 
 Read all relevant branch indexes and articles, follow relevant cross-links,
-search `wiki/` and `raw/` with bounded patterns, and inspect active sibling
+search `wiki/` and `raw/` with bounded patterns (plus BM25 retrieval when
+indexed; mention any stale-index warning), and inspect active sibling
 indexes for overlap. Archived sibling indexes may be reported separately, but
 archived article bodies require `--include-archived`.
 

@@ -1,7 +1,7 @@
 ---
 description: "Run health checks on the wiki. Find broken links, missing indexes, stale content, archive registry drift, inconsistencies, and suggest improvements."
 argument-hint: "[--fix] [--deep] [--include-archived] [--archived-only] [--wiki <name>] [--local]"
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), Bash(mv:*), Bash(mkdir:*), WebSearch
+allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), Bash(mv:*), Bash(mkdir:*), Bash(${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance:*), Bash(${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-transaction:*), WebSearch
 ---
 
 ## Your task
@@ -145,9 +145,23 @@ Check the archive lifecycle from `references/archive.md` and
 6. Surface active content that depends on archived paths as boundary-crossing
    provenance warnings.
 
+#### 19. C21: Source Independence (Warning)
+For each `confidence: high` article, check the independent source count with `"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" independence --wiki "$WIKI" --raw <each path in sources:>` (see `references/provenance.md`). Flag any with `independent_count < 2` as single-sourced; `--fix` caps them at `confidence: medium`. Report `unregistered` raw paths as unverified.
+
 ### If --fix
 
 For each fixable issue, apply the auto-fix from the rules table in `references/linting.md`. Report what was fixed.
+
+This is in addition to the deterministic `llm-wiki lint` CLI (and its `--fail-on` / `--strict-engine` gates), which is unchanged. When *you* (the agent) edit, move, or delete files that already exist during `--fix` (index rewrites, tag/frontmatter edits, C11 moves, `_project.md` migration, confidence caps), read `skills/wiki-manager/references/operation-transactions.md` first and route those mutations through the transaction helper instead of raw `Write`/`Edit`/`mv`/`rm`:
+
+1. Read each target file's current content and compute its `sha256` as the change's `expected_sha256`.
+2. Batch the fixes into one `llm-wiki.transaction.v1` bundle with `operation_type: "lint-fix"`. (A move is a `create` at the new path plus a `delete` at the old one.)
+3. Inspect (dry run, writes nothing): `"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-transaction" inspect bundle.json --wiki "$WIKI"`. On `CONTENT_HASH_MISMATCH`, re-read the file, recompute the fix, and rebuild the bundle.
+4. Apply with the hash from inspect: `"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-transaction" apply bundle.json --wiki "$WIKI" --approved-plan-sha256 "<approval_sha256 from inspect>"`.
+5. If a session was interrupted mid-apply, run `"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-transaction" recover --wiki "$WIKI"` before further fixes.
+6. Report the applied paths as what was fixed.
+
+Purely additive writes (new index files, new reference pages) do not need a transaction.
 
 IMPORTANT: Only auto-fix issues with clear, unambiguous fixes — missing index entries, dead index links, broken stats, legacy `_project.md` → `WHY.md` migration (C8c), stale `output/_index.md` when `projects/` exists, safe legacy frontmatter repairs (C13/C15), fuzzy raw-source refs that resolve to exactly one file, files in the wrong canonical `raw/` or `wiki/` directory (C11), missing indexes inside existing inventory or dataset layers (C16/C17), explicit uncompiled-source coverage references, etc. Do NOT auto-fix content quality issues. Do NOT create `WHY.md` with placeholder goals (C8a is warn-only — manufactured rationale is worse than the missing file). Do NOT create a completely absent optional inventory or dataset tree just to make placeholders. Do NOT move files into projects — C9 candidates are human-authored via `/wiki:project new` + `/wiki:project add`. Do NOT migrate output artifacts into inventory or dataset records — C16/C17 migration is explicit via `/wiki:inventory migrate-output --apply` or `/wiki:dataset migrate-output --apply`. Never auto-delete unknown directories (C12) — warn only. On slug collisions during a C11 placement move, skip and warn. Do NOT rewrite article bodies except for explicitly requested recompilation.
 
