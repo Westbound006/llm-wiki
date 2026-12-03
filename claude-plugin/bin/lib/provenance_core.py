@@ -75,7 +75,8 @@ def normalize_url(url: str) -> str:
         # collapse this against a default port, but a bad port shouldn't
         # crash ingestion -- fall back to the raw authority string as-is.
         netloc = parts.netloc.lower()
-        return urlunsplit((scheme, netloc, _decode_unreserved_percents(parts.path) or "/", parts.query, ""))
+        return urlunsplit((scheme, netloc, _decode_unreserved_percents(parts.path) or "/", parts.query,
+                           _route_fragment(parts.fragment)))
 
     netloc = host
     if port is not None and str(port) != _DEFAULT_PORTS.get(scheme):
@@ -91,7 +92,24 @@ def normalize_url(url: str) -> str:
         path = path.rstrip("/")
 
     query = parts.query  # order-preserving; not sorted to avoid changing semantics
-    return urlunsplit((scheme, netloc, path, query, ""))  # fragment dropped
+    return urlunsplit((scheme, netloc, path, query, _route_fragment(parts.fragment)))
+
+
+def _route_fragment(fragment: str) -> str:
+    """Keep a fragment only when it routes to a different document inside a
+    single-page app (Gmail "#inbox/<id>", "#/path", "#!/path"). Plain in-page
+    anchors ("#section-2") point into the same document and are dropped."""
+    if fragment.startswith(("/", "!")) or "/" in fragment:
+        return fragment
+    return ""
+
+
+def is_generic_url(normalized: str) -> bool:
+    """True for a bare site root (no path, query or routing fragment), e.g.
+    "https://www.gedmatch.com/". A homepage names a website, not a document,
+    so it can never prove that two raw files are the same source."""
+    parts = urlsplit(normalized)
+    return bool(parts.scheme) and parts.path in ("", "/") and not parts.query and not parts.fragment
 
 
 def identity_hash(normalized: str) -> str:
@@ -135,6 +153,11 @@ def add_source(wiki_root: Path, url: str, raw_path: str, link_duplicate: bool = 
     default the ledger is left unchanged (used for the pre-write ingest check)."""
     normalized = normalize_url(url)
     sid = identity_hash(normalized)
+    if is_generic_url(normalized):
+        # A homepage can't identify one document; registering it would make
+        # every later file from that site look like a duplicate.
+        return {"id": sid, "normalized": normalized, "is_new": True, "duplicate_of": None,
+                "linked": False, "generic": True}
     ledger = _load_ledger(wiki_root)
 
     existing = ledger["sources"].get(sid)
@@ -151,6 +174,7 @@ def add_source(wiki_root: Path, url: str, raw_path: str, link_duplicate: bool = 
             "is_new": False,
             "duplicate_of": existing["raw_path"],
             "linked": linked or (raw_path in paths and raw_path != existing["raw_path"]),
+            "generic": False,
         }
 
     ledger["sources"][sid] = {
@@ -162,7 +186,8 @@ def add_source(wiki_root: Path, url: str, raw_path: str, link_duplicate: bool = 
         "first_seen": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     _save_ledger(wiki_root, ledger)
-    return {"id": sid, "normalized": normalized, "is_new": True, "duplicate_of": None, "linked": False}
+    return {"id": sid, "normalized": normalized, "is_new": True, "duplicate_of": None, "linked": False,
+            "generic": False}
 
 
 _SOURCE_LINE = re.compile(r"^source:\s*(.+?)\s*$")
@@ -204,7 +229,7 @@ def _is_web_url(value) -> bool:
         return False
 
 
-def backfill(wiki_root: Path, dry_run: bool = True) -> dict:
+def backfill(wiki_root: Path, dry_run: bool = True, rebuild: bool = False) -> dict:
     """Register every raw/**/*.md whose frontmatter `source:` is an http(s)
     URL. Duplicates are linked to the first-seen identity. With dry_run=True
     nothing is written; the report shows what would happen."""
@@ -212,11 +237,15 @@ def backfill(wiki_root: Path, dry_run: bool = True) -> dict:
     if not raw_dir.is_dir():
         raise ValueError(f"no raw/ directory under {wiki_root}")
     ledger = _load_ledger(wiki_root)
+    previous_entries = len(ledger["sources"])
+    if rebuild:
+        ledger = {"sources": {}}  # recompute every identity with current rules
     # Simulate on a copy so dry-run and apply report identical numbers.
     known = {sid: _entry_raw_paths(e) for sid, e in ledger["sources"].items()}
-    report = {"dry_run": dry_run, "scanned": 0, "already_registered": 0,
+    report = {"dry_run": dry_run, "rebuild": rebuild, "previous_entries": previous_entries,
+              "scanned": 0, "already_registered": 0,
               "new_identities": 0, "linked_duplicates": 0, "skipped_non_url": 0,
-              "skipped_unreadable": 0, "duplicate_groups": []}
+              "skipped_generic": 0, "skipped_unreadable": 0, "duplicate_groups": []}
     planned = []
     for path in sorted(raw_dir.rglob("*.md")):
         if path.name == "_index.md" or not path.is_file():
@@ -232,10 +261,14 @@ def backfill(wiki_root: Path, dry_run: bool = True) -> dict:
             report["skipped_non_url"] += 1
             continue
         try:
-            sid = identity_hash(normalize_url(source))
+            normalized = normalize_url(source)
         except ValueError:
             report["skipped_non_url"] += 1
             continue
+        if is_generic_url(normalized):
+            report["skipped_generic"] += 1
+            continue
+        sid = identity_hash(normalized)
         paths = known.get(sid)
         if paths is None:
             known[sid] = [rel]
@@ -248,7 +281,8 @@ def backfill(wiki_root: Path, dry_run: bool = True) -> dict:
             report["linked_duplicates"] += 1
         planned.append((source, rel))
     report["duplicate_groups"] = [p for p in known.values() if len(p) > 1][:50]
-    if not dry_run and planned:
+    report["duplicate_group_count"] = sum(1 for p in known.values() if len(p) > 1)
+    if not dry_run and (planned or rebuild):
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         for source, rel in planned:
             normalized = normalize_url(source)
@@ -282,6 +316,8 @@ def independent_count(wiki_root: Path, raw_paths: list) -> dict:
     ledger = _load_ledger(wiki_root)
     by_raw_path = {}
     for s in ledger["sources"].values():
+        if is_generic_url(s.get("normalized", "")):
+            continue  # legacy entry from before generic URLs were refused
         for rp in _entry_raw_paths(s):
             by_raw_path[rp] = s
 

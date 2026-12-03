@@ -237,6 +237,66 @@ class TestLedger(unittest.TestCase):
         self.assertEqual(data["independent_count"], 0)
         self.assertTrue(data["below_threshold"])
 
+    # --- generic homepages, routing fragments, rebuild ---------------------
+
+    def test_routing_fragment_kept_plain_anchor_dropped(self):
+        a = prov.normalize_url("https://mail.google.com/mail/u/0/#inbox/FMfcgA1")
+        b = prov.normalize_url("https://mail.google.com/mail/u/0/#inbox/FMfcgB2")
+        self.assertNotEqual(a, b)
+        self.assertEqual(prov.normalize_url("https://example.com/page#section-2"),
+                         prov.normalize_url("https://example.com/page"))
+        self.assertTrue(prov.normalize_url("https://app.example.com/#/doc/1").endswith("#/doc/1"))
+
+    def test_is_generic_url(self):
+        for url in ("https://www.gedmatch.com/", "https://you.23andme.com", "HTTPS://DNAGenics.com:443/"):
+            self.assertTrue(prov.is_generic_url(prov.normalize_url(url)), url)
+        for url in ("https://www.geneticlifehacks.com/mthfr/", "https://example.com/?id=3",
+                    "https://mail.google.com/#inbox/abc"):
+            self.assertFalse(prov.is_generic_url(prov.normalize_url(url)), url)
+
+    def test_add_source_refuses_generic_url(self):
+        result = prov.add_source(self.root, "https://www.gedmatch.com/", "raw/data/a.md")
+        self.assertTrue(result["generic"])
+        self.assertIsNone(result["duplicate_of"])
+        again = prov.add_source(self.root, "https://www.gedmatch.com/", "raw/data/b.md", link_duplicate=True)
+        self.assertTrue(again["generic"])
+        self.assertEqual(prov.list_sources(self.root), [])
+
+    def test_backfill_skips_homepages_and_keeps_gmail_messages_apart(self):
+        for i in range(3):
+            self._raw(f"raw/data/glh-{i}.md", "https://www.geneticlifehacks.com/")
+        self._raw("raw/notes/mail-1.md", "https://mail.google.com/mail/u/0/#inbox/AAA")
+        self._raw("raw/notes/mail-2.md", "https://mail.google.com/mail/u/0/#inbox/BBB")
+        self._raw("raw/articles/x.md", "https://fmg.ac/Projects/page.htm")
+        self._raw("raw/articles/x-copy.md", "https://fmg.ac/Projects/page.htm")
+        report = prov.backfill(self.root, dry_run=False)
+        self.assertEqual(report["skipped_generic"], 3)
+        self.assertEqual(report["new_identities"], 3)
+        self.assertEqual(report["linked_duplicates"], 1)
+        self.assertEqual(report["duplicate_group_count"], 1)
+        self.assertEqual(prov.independent_count(
+            self.root, ["raw/data/glh-0.md", "raw/data/glh-1.md"])["independent_count"], 2)
+        self.assertEqual(prov.independent_count(
+            self.root, ["raw/notes/mail-1.md", "raw/notes/mail-2.md"])["independent_count"], 2)
+
+    def test_rebuild_removes_links_made_by_older_rules(self):
+        self._raw("raw/data/a.md", "https://dnagenics.com/")
+        self._raw("raw/data/b.md", "https://dnagenics.com/")
+        # Simulate a ledger written by the previous version: homepage linked.
+        ledger = {"sources": {"old": {"id": "old", "url": "https://dnagenics.com/",
+                                      "normalized": "https://dnagenics.com/", "raw_path": "raw/data/a.md",
+                                      "raw_paths": ["raw/data/a.md", "raw/data/b.md"], "first_seen": "t"}}}
+        prov._save_ledger(self.root, ledger)
+        # Even before a rebuild, independence ignores the legacy generic entry.
+        self.assertEqual(prov.independent_count(
+            self.root, ["raw/data/a.md", "raw/data/b.md"])["independent_count"], 2)
+        dry = prov.backfill(self.root, dry_run=True, rebuild=True)
+        self.assertEqual(dry["previous_entries"], 1)
+        self.assertEqual(len(prov.list_sources(self.root)), 1)  # dry run kept it
+        report = prov.backfill(self.root, dry_run=False, rebuild=True)
+        self.assertEqual(report["skipped_generic"], 2)
+        self.assertEqual(prov.list_sources(self.root), [])
+
 
 if __name__ == "__main__":
     unittest.main()

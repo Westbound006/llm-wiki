@@ -192,7 +192,7 @@ When `--inbox` is set and no `--wiki` was provided, classify items as a batch:
 1. Generate slug: `YYYY-MM-DD-descriptive-slug.md`
 2. Provenance check (see `references/provenance.md`): before writing the raw file, register the source:
    `python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" source add --wiki "$WIKI" --url "<source>" --raw "raw/{type}/{slug}.md"`
-   (non-URL sources such as freeform text or a bare file path pass through unchanged). If the response has `"is_new": false`, the source normalizes to one already in the ledger (`duplicate_of`) — tell the user and ask whether to ingest as a distinct source or skip, rather than silently writing a second raw file.
+   (non-URL sources such as freeform text or a bare file path pass through unchanged). If the response has `"generic": true`, the source is a bare homepage and was not registered — suggest the specific page URL. If the response has `"is_new": false`, the source normalizes to one already in the ledger (`duplicate_of`) — tell the user and ask whether to ingest as a distinct source or skip, rather than silently writing a second raw file.
 3. Write the source to `raw/{type}/` or
    `raw/{type}/{raw-subdir}/` when explicitly requested, with proper
    frontmatter:
