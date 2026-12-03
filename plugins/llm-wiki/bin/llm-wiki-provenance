@@ -3,7 +3,8 @@
 
 Usage:
     llm-wiki-provenance normalize-url <url>
-    llm-wiki-provenance source add --wiki <path> --url <url> --raw <raw/type/slug.md>
+    llm-wiki-provenance source add --wiki <path> --url <url> --raw <raw/type/slug.md> [--link-duplicate]
+    llm-wiki-provenance source backfill --wiki <path> [--apply]
     llm-wiki-provenance source list --wiki <path>
     llm-wiki-provenance independence --wiki <path> --raw <path> [--raw <path> ...]
 """
@@ -32,6 +33,12 @@ def main() -> int:
     p_add.add_argument("--wiki", required=True)
     p_add.add_argument("--url", required=True)
     p_add.add_argument("--raw", required=True, help="raw/type/slug.md path being registered")
+    p_add.add_argument("--link-duplicate", action="store_true",
+                       help="if the URL is already registered, record this raw path under the same identity")
+
+    p_backfill = source_sub.add_parser("backfill", help="register existing raw/ files by their source: URL (dry run unless --apply)")
+    p_backfill.add_argument("--wiki", required=True)
+    p_backfill.add_argument("--apply", action="store_true", help="write the ledger; default is a dry run")
 
     p_list = source_sub.add_parser("list")
     p_list.add_argument("--wiki", required=True)
@@ -50,8 +57,12 @@ def main() -> int:
         wiki_root = Path(getattr(args, "wiki", ".")).expanduser().resolve()
 
         if args.command == "source" and args.source_command == "add":
-            result = prov.add_source(wiki_root, args.url, args.raw)
+            result = prov.add_source(wiki_root, args.url, args.raw, link_duplicate=args.link_duplicate)
             print(json.dumps(result, indent=2))
+            return 0
+
+        if args.command == "source" and args.source_command == "backfill":
+            print(json.dumps(prov.backfill(wiki_root, dry_run=not args.apply), indent=2))
             return 0
 
         if args.command == "source" and args.source_command == "list":

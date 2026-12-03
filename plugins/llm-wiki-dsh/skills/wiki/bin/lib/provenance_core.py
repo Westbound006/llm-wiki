@@ -99,9 +99,7 @@ def identity_hash(normalized: str) -> str:
 
 
 def _ledger_path(wiki_root: Path) -> Path:
-    d = wiki_root / ".wiki-provenance"
-    d.mkdir(parents=True, exist_ok=True)
-    return d / "sources.json"
+    return wiki_root / ".wiki-provenance" / "sources.json"
 
 
 def _load_ledger(wiki_root: Path) -> dict:
@@ -113,26 +111,46 @@ def _load_ledger(wiki_root: Path) -> dict:
 
 def _save_ledger(wiki_root: Path, ledger: dict) -> None:
     path = _ledger_path(wiki_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(ledger, indent=2, sort_keys=True), encoding="utf-8")
     tmp.replace(path)
 
 
-def add_source(wiki_root: Path, url: str, raw_path: str) -> dict:
-    """Register a source. Returns {id, normalized, is_new, duplicate_of}.
+def _entry_raw_paths(entry: dict) -> list:
+    """All raw paths recorded for one identity (first-seen path first)."""
+    paths = list(entry.get("raw_paths") or [])
+    first = entry.get("raw_path")
+    if first and first not in paths:
+        paths.insert(0, first)
+    return paths
+
+
+def add_source(wiki_root: Path, url: str, raw_path: str, link_duplicate: bool = False) -> dict:
+    """Register a source. Returns {id, normalized, is_new, duplicate_of, linked}.
     If a source with the same normalized identity was already ingested under
-    a different raw_path, is_new is False and duplicate_of names it."""
+    a different raw_path, is_new is False and duplicate_of names it. With
+    link_duplicate=True the new raw_path is also recorded under that existing
+    identity, so independence counting treats both files as ONE source; by
+    default the ledger is left unchanged (used for the pre-write ingest check)."""
     normalized = normalize_url(url)
     sid = identity_hash(normalized)
     ledger = _load_ledger(wiki_root)
 
     existing = ledger["sources"].get(sid)
     if existing is not None:
+        paths = _entry_raw_paths(existing)
+        linked = False
+        if link_duplicate and raw_path not in paths:
+            existing["raw_paths"] = paths + [raw_path]
+            _save_ledger(wiki_root, ledger)
+            linked = True
         return {
             "id": sid,
             "normalized": normalized,
             "is_new": False,
             "duplicate_of": existing["raw_path"],
+            "linked": linked or (raw_path in paths and raw_path != existing["raw_path"]),
         }
 
     ledger["sources"][sid] = {
@@ -140,10 +158,109 @@ def add_source(wiki_root: Path, url: str, raw_path: str) -> dict:
         "url": url,
         "normalized": normalized,
         "raw_path": raw_path,
+        "raw_paths": [raw_path],
         "first_seen": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     _save_ledger(wiki_root, ledger)
-    return {"id": sid, "normalized": normalized, "is_new": True, "duplicate_of": None}
+    return {"id": sid, "normalized": normalized, "is_new": True, "duplicate_of": None, "linked": False}
+
+
+_SOURCE_LINE = re.compile(r"^source:\s*(.+?)\s*$")
+
+
+def _frontmatter_source(text: str):
+    """Return the scalar `source:` value from a leading YAML frontmatter block,
+    or None. Deliberately minimal (stdlib only): handles quoted/unquoted
+    single-line scalars, which is the documented raw-source format."""
+    text = text.lstrip("\ufeff")
+    if not text.startswith("---"):
+        return None
+    lines = text.splitlines()
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        m = _SOURCE_LINE.match(line)
+        if m:
+            value = m.group(1).strip()
+            if value[:1] in ("\"", "'"):
+                end = value.find(value[0], 1)
+                return value[1:end].strip() if end > 0 else None
+            # Unquoted scalar: a YAML comment starts at " #".
+            hash_at = value.find(" #")
+            if hash_at >= 0:
+                value = value[:hash_at]
+            return value.strip() or None
+    return None
+
+
+def _is_web_url(value) -> bool:
+    """True only for a well-formed http(s) URL with a host and no whitespace."""
+    if not value or any(ch.isspace() for ch in value):
+        return False
+    try:
+        parts = urlsplit(value)
+        return parts.scheme.lower() in ("http", "https") and bool(parts.hostname)
+    except ValueError:
+        return False
+
+
+def backfill(wiki_root: Path, dry_run: bool = True) -> dict:
+    """Register every raw/**/*.md whose frontmatter `source:` is an http(s)
+    URL. Duplicates are linked to the first-seen identity. With dry_run=True
+    nothing is written; the report shows what would happen."""
+    raw_dir = wiki_root / "raw"
+    if not raw_dir.is_dir():
+        raise ValueError(f"no raw/ directory under {wiki_root}")
+    ledger = _load_ledger(wiki_root)
+    # Simulate on a copy so dry-run and apply report identical numbers.
+    known = {sid: _entry_raw_paths(e) for sid, e in ledger["sources"].items()}
+    report = {"dry_run": dry_run, "scanned": 0, "already_registered": 0,
+              "new_identities": 0, "linked_duplicates": 0, "skipped_non_url": 0,
+              "skipped_unreadable": 0, "duplicate_groups": []}
+    planned = []
+    for path in sorted(raw_dir.rglob("*.md")):
+        if path.name == "_index.md" or not path.is_file():
+            continue
+        report["scanned"] += 1
+        rel = path.relative_to(wiki_root).as_posix()
+        try:
+            source = _frontmatter_source(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            report["skipped_unreadable"] += 1
+            continue
+        if not _is_web_url(source):
+            report["skipped_non_url"] += 1
+            continue
+        try:
+            sid = identity_hash(normalize_url(source))
+        except ValueError:
+            report["skipped_non_url"] += 1
+            continue
+        paths = known.get(sid)
+        if paths is None:
+            known[sid] = [rel]
+            report["new_identities"] += 1
+        elif rel in paths:
+            report["already_registered"] += 1
+            continue
+        else:
+            paths.append(rel)
+            report["linked_duplicates"] += 1
+        planned.append((source, rel))
+    report["duplicate_groups"] = [p for p in known.values() if len(p) > 1][:50]
+    if not dry_run and planned:
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        for source, rel in planned:
+            normalized = normalize_url(source)
+            sid = identity_hash(normalized)
+            entry = ledger["sources"].get(sid)
+            if entry is None:
+                ledger["sources"][sid] = {"id": sid, "url": source, "normalized": normalized,
+                                          "raw_path": rel, "raw_paths": [rel], "first_seen": now}
+            else:
+                entry["raw_paths"] = _entry_raw_paths(entry) + [rel]
+        _save_ledger(wiki_root, ledger)
+    return report
 
 
 def list_sources(wiki_root: Path) -> list:
@@ -159,7 +276,10 @@ def independent_count(wiki_root: Path, raw_paths: list) -> dict:
     face-value citation count -- the ledger only ever collapses duplicates,
     it never invents ones the article didn't cite."""
     ledger = _load_ledger(wiki_root)
-    by_raw_path = {s["raw_path"]: s for s in ledger["sources"].values()}
+    by_raw_path = {}
+    for s in ledger["sources"].values():
+        for rp in _entry_raw_paths(s):
+            by_raw_path[rp] = s
 
     identities = set()
     unregistered = []
