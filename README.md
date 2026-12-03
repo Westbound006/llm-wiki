@@ -23,6 +23,12 @@ LLM-compiled knowledge bases for any AI agent. Capture rough Ideas, research and
 
 ## Changelog
 
+**v1.0.1** — **Fork: source-independence backfill.** Provenance ledger
+records duplicate raw files under one source identity, adds `source backfill`
+(dry run by default) for wikis ingested before the ledger existed, and C21
+reports a missing ledger. Plus the fork's transactions, provenance ledger and
+BM25 retrieval helpers bundled in each plugin's `bin/`.
+
 **v1.0.0** — **Stable identity, honest provenance, and five-runtime packaging.**
 Adds stable `wiki_id` registry checks and engine declarations, actionable raw
 coverage ownership, footnote/wiki-link integrity, safe nested raw namespaces,
