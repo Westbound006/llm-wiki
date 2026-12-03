@@ -58,7 +58,7 @@ raw sources to update active articles.
    - Updated articles: use Edit to integrate new information, update frontmatter dates
    - For a `--full` recompile rewriting many existing articles, prefer one batched transaction (`references/operation-transactions.md`: inspect, hash-verified apply, recover) over many independent Edit calls
    - Every article must link to at least one other via See Also
-   - Confidence cap: before finalizing `confidence: high`, run `"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" independence --wiki "$WIKI" --raw <each sources: path>`; if `independent_count < 2`, cap at `medium` (see `references/provenance.md`)
+   - Confidence cap: before finalizing `confidence: high`, run `"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" independence --wiki "$WIKI" --raw <each sources: path>` (no `--raw` at all if `sources:` is empty — that returns 0); if `independent_count < 2`, cap at `medium` (see `references/provenance.md`)
 
 5.5. **Self-validation pass**: For every article touched in step 5 (new or updated), re-read the frontmatter and verify:
    - `sources:` is a non-empty list resolving to existing raw files, OR `compiled-from: conversation` is set

@@ -6,7 +6,7 @@ Usage:
     llm-wiki-provenance source add --wiki <path> --url <url> --raw <raw/type/slug.md> [--link-duplicate]
     llm-wiki-provenance source backfill --wiki <path> [--apply]
     llm-wiki-provenance source list --wiki <path>
-    llm-wiki-provenance independence --wiki <path> --raw <path> [--raw <path> ...]
+    llm-wiki-provenance independence --wiki <path> [--raw <path> ...]   (no --raw = article with empty sources:)
 """
 import argparse
 import json
@@ -45,7 +45,8 @@ def main() -> int:
 
     p_indep = sub.add_parser("independence")
     p_indep.add_argument("--wiki", required=True)
-    p_indep.add_argument("--raw", action="append", required=True, help="repeatable")
+    p_indep.add_argument("--raw", action="append", default=[],
+                         help="repeatable; omit entirely for an article whose sources: is empty or missing")
 
     args = parser.parse_args()
 

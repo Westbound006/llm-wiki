@@ -104,7 +104,7 @@ Read `wiki/_index.md` and category indexes. For each key concept:
    ```bash
    "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" independence --wiki "$WIKI" --raw <each path in this article's sources:>
    ```
-   If `independent_count < 2`, cap `confidence` at `medium` regardless of credibility score — one page cited under several URL spellings is single-sourced. Unregistered raw paths count as their own identity; note them as unverified.
+   If `sources:` is empty, run it with no `--raw` (returns 0). If `independent_count < 2` (`below_threshold: true`), cap `confidence` at `medium` regardless of credibility score — one page cited under several URL spellings is single-sourced. Unregistered raw paths count as their own identity; note them as unverified.
 
    When Phase 2b credibility scores are available, use them directly. When compiling without a preceding research phase (e.g., manual ingest → compile), assess credibility inline.
 

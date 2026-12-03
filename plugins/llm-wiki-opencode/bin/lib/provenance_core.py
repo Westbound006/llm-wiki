@@ -3,8 +3,8 @@
 Two problems this solves:
 
 1. The same source can be cited under spellings that look different but are
-   the same resource (http vs https, default port, trailing slash, percent-
-   encoding, IDN host). Without normalizing identity first, an article can
+   the same resource (host case, default port, trailing slash, percent-
+   encoding, IDN host). http and https are deliberately NOT merged. Without normalizing identity first, an article can
    look "corroborated by 3 sources" when it's really the same page cited
    three ways.
 
@@ -268,6 +268,10 @@ def list_sources(wiki_root: Path) -> list:
     return sorted(ledger["sources"].values(), key=lambda s: s["first_seen"])
 
 
+# confidence: high needs at least this many independent source identities (C21).
+INDEPENDENCE_THRESHOLD = 2
+
+
 def independent_count(wiki_root: Path, raw_paths: list) -> dict:
     """Given a list of raw/ source paths cited by one article (its `sources:`
     frontmatter list), return how many distinct normalized source identities
@@ -294,5 +298,6 @@ def independent_count(wiki_root: Path, raw_paths: list) -> dict:
     return {
         "cited_count": len(raw_paths),
         "independent_count": len(identities),
+        "below_threshold": len(identities) < INDEPENDENCE_THRESHOLD,
         "unregistered": unregistered,
     }

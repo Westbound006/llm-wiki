@@ -214,6 +214,29 @@ class TestLedger(unittest.TestCase):
         prov.independent_count(self.root, ["raw/a.md"])
         self.assertFalse((self.root / ".wiki-provenance").exists())
 
+    def test_independence_of_zero_sources_is_below_threshold(self):
+        result = prov.independent_count(self.root, [])
+        self.assertEqual(result["cited_count"], 0)
+        self.assertEqual(result["independent_count"], 0)
+        self.assertTrue(result["below_threshold"])
+        self.assertEqual(result["unregistered"], [])
+        self.assertFalse((self.root / ".wiki-provenance").exists())
+
+    def test_below_threshold_flag(self):
+        prov.add_source(self.root, "https://example.com/a", "raw/articles/a.md")
+        prov.add_source(self.root, "https://example.com/b", "raw/articles/b.md")
+        self.assertTrue(prov.independent_count(self.root, ["raw/articles/a.md"])["below_threshold"])
+        self.assertFalse(prov.independent_count(self.root, ["raw/articles/a.md", "raw/articles/b.md"])["below_threshold"])
+
+    def test_cli_independence_without_raw(self):
+        import subprocess
+        cli = Path(__file__).resolve().parent.parent / "scripts" / "llm-wiki-provenance"
+        out = subprocess.run([sys.executable, str(cli), "independence", "--wiki", str(self.root)],
+                             capture_output=True, text=True, check=True)
+        data = __import__("json").loads(out.stdout)
+        self.assertEqual(data["independent_count"], 0)
+        self.assertTrue(data["below_threshold"])
+
 
 if __name__ == "__main__":
     unittest.main()

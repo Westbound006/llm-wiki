@@ -146,7 +146,7 @@ Check the archive lifecycle from `references/archive.md` and
    provenance warnings.
 
 #### 19. C21: Source Independence (Warning)
-For each `confidence: high` article, check the independent source count with `"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" independence --wiki "$WIKI" --raw <each path in sources:>` (see `references/provenance.md`). Flag any with `independent_count < 2` as single-sourced; `--fix` caps them at `confidence: medium`. Report `unregistered` raw paths as unverified. If the wiki has no `.wiki-provenance/sources.json` ledger, say so and recommend a `source backfill` dry run before trusting the result; never apply a backfill during lint without the user's approval.
+For each `confidence: high` article, check the independent source count with `"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" independence --wiki "$WIKI" --raw <each path in sources:>` (see `references/provenance.md`); for an article with empty or missing `sources:`, run it with no `--raw` (it returns 0 and `below_threshold: true`). Flag any with `independent_count < 2` as single-sourced; `--fix` caps them at `confidence: medium`. Report `unregistered` raw paths as unverified. If the wiki has no `.wiki-provenance/sources.json` ledger, say so and recommend a `source backfill` dry run before trusting the result; never apply a backfill during lint without the user's approval.
 
 ### If --fix
 
