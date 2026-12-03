@@ -1,0 +1,70 @@
+{
+  "name": "wiki",
+  "version": "1.0.0",
+  "description": "LLM-compiled knowledge bases for Codex with personal specialist skills, fuzzy Idea capture, research, shaping, and explicit Project promotion, plus inventory, datasets, source ingestion, compilation, audits, sessions, Project Knowledge Checkpoints Export, and artifact generation.",
+  "author": {
+    "name": "nvk",
+    "url": "https://github.com/nvk"
+  },
+  "homepage": "https://github.com/nvk/llm-wiki",
+  "repository": "https://github.com/nvk/llm-wiki",
+  "license": "MIT",
+  "keywords": [
+    "wiki",
+    "knowledge-base",
+    "research",
+    "markdown",
+    "obsidian",
+    "codex",
+    "audit",
+    "librarian",
+    "schema",
+    "topic-guide",
+    "collect",
+    "inventory",
+    "datasets",
+    "archive",
+    "sessions",
+    "feedback",
+    "hooks",
+    "context",
+    "ideas",
+    "projects",
+    "adapters",
+    "private-adapters",
+    "specialists",
+    "personal-skills",
+    "skill-factory",
+    "checkpoints",
+    "knowledge-handoff"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "LLM Wiki",
+    "shortDescription": "Research, shape Ideas, and export project knowledge checkpoints",
+    "longDescription": "Bundle the llm-wiki workflow for Codex: apply personal specialist methods, capture rough Ideas, research and shape them, explicitly promote approved briefs into Projects, and maintain topic-scoped sources, compiled knowledge, inventory, datasets, sessions, audits, plans, Project Knowledge Checkpoints Export, and generated artifacts.",
+    "developerName": "nvk",
+    "category": "Productivity",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/nvk/llm-wiki",
+    "defaultPrompt": [
+      "Export a Project Knowledge Checkpoint from relevant research across my topic wikis, with privacy checks.",
+      "Capture this rough Idea, research it, shape alternatives, and wait for approval before creating a Project.",
+      "Run a registered private adapter and review only its wiki-safe evidence candidates.",
+      "Research a new topic and compile it into a wiki.",
+      "Collect a catalog of examples, tools, memes, media, projects, or source candidates and decide what should become inventory.",
+      "Archive an old topic wiki so it stays preserved but out of default context.",
+      "Track this source queue as inventory, then ingest selected candidates into my wiki.",
+      "Index this large dataset with a manifest, schema notes, samples, and query recipes.",
+      "Ingest these notes or an external source collection into my wiki and update the indexes.",
+      "Audit this wiki output and tell me if I can trust it.",
+      "Lint this wiki and fix structural issues.",
+      "Enable automated session capture and rehydrate context for this project.",
+      "Review feedback candidates from this session and promote durable corrections into my wiki."
+    ],
+    "brandColor": "#2F855A"
+  }
+}

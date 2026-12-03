@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "metrics": {
+    "portable_protocol_bytes": {
+      "baseline": 62166,
+      "max": 64500
+    },
+    "claude_skill_bytes": {
+      "baseline": 28623,
+      "max": 29400
+    },
+    "claude_skill_description_chars": {
+      "baseline": 750,
+      "max": 850
+    },
+    "claude_plugin_manifest_bytes": {
+      "baseline": 838,
+      "max": 1100
+    },
+    "claude_plugin_description_chars": {
+      "baseline": 233,
+      "max": 650
+    },
+    "claude_lazy_commands_bytes": {
+      "baseline": 269230,
+      "max": 279000
+    },
+    "claude_query_command_bytes": {
+      "baseline": 3418,
+      "max": 4500
+    },
+    "codex_skill_bytes": {
+      "baseline": 14470,
+      "max": 15100
+    },
+    "codex_skill_description_chars": {
+      "baseline": 1177,
+      "max": 1250
+    },
+    "codex_agents_metadata_bytes": {
+      "baseline": 346,
+      "max": 500
+    },
+    "codex_lazy_references_bytes": {
+      "baseline": 262491,
+      "max": 272000
+    },
+    "query_lite_reference_bytes": {
+      "baseline": 2630,
+      "max": 3000
+    },
+    "query_lite_profile_bytes": {
+      "baseline": 2797,
+      "max": 3200
+    },
+    "query_lite_profile_description_chars": {
+      "baseline": 121,
+      "max": 200
+    },
+    "codex_query_skill_bytes": {
+      "baseline": 2820,
+      "max": 3300
+    },
+    "codex_query_agents_metadata_bytes": {
+      "baseline": 303,
+      "max": 400
+    },
+    "opencode_skill_bytes": {
+      "baseline": 30045,
+      "max": 31200
+    },
+    "opencode_skill_description_chars": {
+      "baseline": 1198,
+      "max": 1250
+    },
+    "opencode_query_skill_bytes": {
+      "baseline": 2777,
+      "max": 3300
+    },
+    "ds4_query_extension_bytes": {
+      "baseline": 1550,
+      "max": 2000
+    },
+    "pi_query_launcher_bytes": {
+      "baseline": 1027,
+      "max": 1400
+    },
+    "ds4_query_launcher_bytes": {
+      "baseline": 2964,
+      "max": 3500
+    }
+  }
+}

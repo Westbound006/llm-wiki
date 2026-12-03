@@ -4,12 +4,52 @@
 
 Compilation transforms raw sources into wiki articles. This is the core "LLM compiler" operation — read sources and produce synthesized, cross-referenced knowledge articles.
 
+Inventory records are not compilation inputs. They can explain why a source was
+ingested or what should happen next, but article facts must come from `raw/` and
+other cited wiki articles. If compilation satisfies an inventory next action,
+report the suggested record update instead of silently changing tracking state.
+
+Archived topic wikis are not compilation inputs by default. If the target wiki
+is archived, ask the user to restore it or explicitly include archived content.
+Compiling an archived target must keep all writes inside that archived topic and
+must not use archived sources to update active articles.
+
 ## Incremental vs Full
 
 - **Incremental** (default): Only process sources ingested since the last compilation date (from master `_index.md`). Compare source `ingested` dates against `Last compiled` in master index.
 - **Full** (`--full`): Re-read all sources, rewrite all articles. Expensive but ensures consistency.
 
 ## The Compilation Loop
+
+### Step 0: Topic-guide preflight
+
+If `<wiki-root>/schema.md` exists, read it in full before surveying or planning.
+Treat its `## Compile Guidance` section, and any equally explicit rules
+elsewhere in the guide, as topic-local planning input for:
+
+- **cardinality** — whether several sources about the same bounded mechanism
+  should consolidate into one article instead of producing one article per
+  source;
+- **article boundaries** — concepts that should remain separate rather than be
+  folded together, or minor concepts that should remain mentions;
+- **scope** — which claims belong in this topic's articles and which should be
+  referred to a more appropriate topic wiki.
+
+This guidance cannot redefine the global `concept`/`topic`/`reference`
+categories, physical directories, or required frontmatter. It also cannot mark
+a raw source as compiled merely by saying to exclude or ignore it. Every raw
+source must remain traceable from a compiled article or the C6 uncompiled-source
+coverage backlog. If the source belongs elsewhere, keep it visible in that
+backlog and recommend an explicit re-ingest into the correct topic; do not hide
+it from coverage or mutate the raw file.
+
+For `schema_state: advisory`, follow the guide by default but use evidence and
+the user's requested output over a low-quality or obsolete rule. Record any
+deliberate deviation in the compile report. For `schema_state: strict`, stop
+before writing a planned deviation, show the rule and affected article(s), and
+request explicit confirmation. Strict mode still never permits automatic
+rewrites of untouched articles. If no `schema.md` exists, continue with the
+global compilation rules.
 
 ### Step 1: Survey
 
@@ -32,6 +72,7 @@ Read `wiki/_index.md` and category indexes. For each key concept:
 - Already has an article? → plan to UPDATE it with new information
 - Major concept worthy of its own article? → plan to CREATE one
 - Minor mention? → will be referenced within another article
+- Apply the topic guide's cardinality and keep-separate rules when present
 
 ### Step 4: Classify New Articles
 
@@ -41,27 +82,33 @@ Read `wiki/_index.md` and category indexes. For each key concept:
 
 ### Step 5: Write/Update Articles
 
+**For new outputs with binary artifacts:** If a new output will produce binary siblings (images, diagrams, CSVs, rendered screenshots, code files), create it inside `output/projects/<slug>/` from the start rather than scattering into `output/` root. The reason is colocation — relative asset paths only work when the markdown and its assets live in the same folder. See `references/projects.md` for the full rationale. If the user passed `--project <slug>` explicitly, write into that project folder. Otherwise prompt for a slug and goal and invoke `/wiki:project new` before writing the artifacts. Loose markdown outputs (no binary siblings) can still land flat in `output/` for backward compatibility.
+
 **For new articles:**
 
 1. Write the abstract paragraph — what is this and why does it matter?
 2. Write the body — explain using information from source(s). Synthesize, contextualize, explain. Do NOT copy-paste.
-3. When referencing another wiki article inline, use dual-link format: `[[slug|Name]] ([Name](../category/slug.md))` — this serves both Obsidian and Claude.
+3. When referencing another wiki article inline, use dual-link format: `[[slug|Name]] ([Name](../category/slug.md))` — this serves both Obsidian and the agent.
 4. Add "See Also" links to related wiki articles using dual-link format (check wiki index for related tags/concepts)
-5. Add "Sources" section linking back to raw files
+5. Add "Sources" section linking back to raw files. If a raw path contains spaces, use angle-bracket markdown destinations such as `[Title](<../../raw/articles/File Name.md>)`.
 6. Generate frontmatter per `references/wiki-structure.md` — include `aliases` for alternate names
+   - In `sources:` frontmatter, write exact wiki-root-relative raw paths. Use block-list YAML and quote any path with spaces or punctuation. Do not cite raw files by display title or whitespace-delimited slug.
+   - **`sources:` MUST be non-empty for articles compiled from raw files.** If the article has no fetchable raw sources because it was authored from conversation rather than ingested material, set `compiled-from: conversation` in frontmatter instead. Lint rule C18 enforces this — articles with neither will fail at next lint pass.
 7. Add `aliases` in frontmatter for any common alternate names (e.g., `aliases: [GPT, Generative Pre-trained Transformer]`)
 8. Set `confidence` in frontmatter based on source credibility AND corroboration:
    - `high`: multiple sources with credibility score 4+ agree, OR single peer-reviewed meta-analysis/systematic review
    - `medium`: single credible source (score 2-3), OR multiple sources partially agree, OR recent findings not yet replicated
    - `low`: single non-peer-reviewed source (score 0-1), OR sources disagree, OR anecdotal only
 
+   **Independence cap**: before setting `high`, check how many of the article's cited sources are actually distinct (see `references/provenance.md`):
+   ```bash
+   "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" independence --wiki "$WIKI" --raw <each path in this article's sources:>
+   ```
+   If `independent_count < 2`, cap `confidence` at `medium` regardless of credibility score — one page cited under several URL spellings is single-sourced. Unregistered raw paths count as their own identity; note them as unverified.
+
    When Phase 2b credibility scores are available, use them directly. When compiling without a preceding research phase (e.g., manual ingest → compile), assess credibility inline.
 
-   Before setting `high`, check independence, not just credibility score — see `references/provenance.md`:
-   ```bash
-   python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-provenance" independence --wiki "$WIKI" --raw <each path in this article's Sources section>
-   ```
-   If `independent_count < 2`, cap `confidence` at `medium` even if the single source scored 4+ on credibility — "multiple sources agree" requires the sources to actually be distinct, not the same page cited twice under different URLs.
+When creating or updating a wiki article, set `volatility` and update `updated`. Default `volatility` to `warm`. Do **not** set or advance `verified`: that field records an explicit human confirmation after review, not compilation activity. The full rubric — what each tier means, when to use it, how the decay differs — lives in `references/wiki-structure.md` § Volatility Classification. The short version: news/trends sources → `hot`, foundational/historical sources → `cold`, everything else → `warm` (the safe default). The author can override during review.
 
 **For updated articles:**
 
@@ -86,6 +133,7 @@ After all articles are written/updated:
 1. Each category `_index.md` (concepts, topics, references) — add/update rows
 2. `wiki/_index.md` — add/update rows
 3. Master `_index.md` — update article count, set "Last compiled" to today, add to Recent Changes
+4. If `output/projects/` exists, regenerate `output/_index.md` as a projects-aware listing: scan each `output/projects/*/WHY.md` for its first `#` heading (title) and first non-heading paragraph (goal, first ~120 chars), list them as a table, then list any remaining loose outputs in `output/` below. This is **best-effort** — if skipped or clobbered by a concurrent session, the next lint/compile will fix it. Member counts per project come from folder scans at render time; there is no cached Members list on disk anymore (the v0.2 simplification removed the `_project.md` manifest, so there's nothing to regenerate inside the project folders themselves — see `references/projects.md`).
 
 ## Quality Standards
 
@@ -95,3 +143,6 @@ After all articles are written/updated:
 - **Clear**: Direct language. Knowledge base, not blog post.
 - **Honest disagreement**: When sources disagree, note the disagreement rather than picking a side
 - **Connected**: Every article should link to at least one other article via "See Also"
+- **Topic-shaped**: Article boundaries follow the human-owned topic guide when
+  present; deviations are reported, and strict-mode deviations are confirmed
+  before writing

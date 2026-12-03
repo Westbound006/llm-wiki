@@ -1,0 +1,12 @@
+# Claude Code repo docs plus internal/user-local state
+.claude/*
+!.claude/release-checklist.md
+
+# Codex local/project-local state
+.codex/
+.tmp/
+__pycache__/
+benchmarks/results/
+
+# macOS
+.DS_Store

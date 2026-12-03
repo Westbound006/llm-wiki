@@ -1,0 +1,85 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -c 'import glob,os,runpy,sys; p=os.path.join(os.environ.get(\"PLUGIN_ROOT\",\"\"),\"hooks\",\"llm_wiki_session.py\"); xs=glob.glob(os.path.expanduser(\"~/.codex/plugins/cache/llm-wiki/wiki/*/hooks/llm_wiki_session.py\")); p=p if os.path.isfile(p) else (max(xs,key=os.path.getmtime) if xs else \"\"); sys.exit(0) if not p else None; sys.argv=[p,*sys.argv[1:]]; runpy.run_path(p,run_name=\"__main__\")' hook --harness codex --event-name SessionStart --if-enabled",
+            "commandWindows": "cmd.exe /d /s /c \"\"%PLUGIN_ROOT%\\hooks\\llm-wiki-hook.cmd\" hook --harness codex --event-name SessionStart --if-enabled\"",
+            "timeout": 5,
+            "statusMessage": "Loading llm-wiki session context"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -c 'import glob,os,runpy,sys; p=os.path.join(os.environ.get(\"PLUGIN_ROOT\",\"\"),\"hooks\",\"llm_wiki_session.py\"); xs=glob.glob(os.path.expanduser(\"~/.codex/plugins/cache/llm-wiki/wiki/*/hooks/llm_wiki_session.py\")); p=p if os.path.isfile(p) else (max(xs,key=os.path.getmtime) if xs else \"\"); sys.exit(0) if not p else None; sys.argv=[p,*sys.argv[1:]]; runpy.run_path(p,run_name=\"__main__\")' hook --harness codex --event-name UserPromptSubmit --if-enabled",
+            "commandWindows": "cmd.exe /d /s /c \"\"%PLUGIN_ROOT%\\hooks\\llm-wiki-hook.cmd\" hook --harness codex --event-name UserPromptSubmit --if-enabled\"",
+            "timeout": 5,
+            "statusMessage": "Checking llm-wiki session context"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -c 'import glob,os,runpy,sys; p=os.path.join(os.environ.get(\"PLUGIN_ROOT\",\"\"),\"hooks\",\"llm_wiki_session.py\"); xs=glob.glob(os.path.expanduser(\"~/.codex/plugins/cache/llm-wiki/wiki/*/hooks/llm_wiki_session.py\")); p=p if os.path.isfile(p) else (max(xs,key=os.path.getmtime) if xs else \"\"); sys.exit(0) if not p else None; sys.argv=[p,*sys.argv[1:]]; runpy.run_path(p,run_name=\"__main__\")' hook --harness codex --event-name PostToolUse --if-enabled",
+            "commandWindows": "cmd.exe /d /s /c \"\"%PLUGIN_ROOT%\\hooks\\llm-wiki-hook.cmd\" hook --harness codex --event-name PostToolUse --if-enabled\"",
+            "timeout": 5,
+            "statusMessage": "Recording llm-wiki session event"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -c 'import glob,os,runpy,sys; p=os.path.join(os.environ.get(\"PLUGIN_ROOT\",\"\"),\"hooks\",\"llm_wiki_session.py\"); xs=glob.glob(os.path.expanduser(\"~/.codex/plugins/cache/llm-wiki/wiki/*/hooks/llm_wiki_session.py\")); p=p if os.path.isfile(p) else (max(xs,key=os.path.getmtime) if xs else \"\"); sys.exit(0) if not p else None; sys.argv=[p,*sys.argv[1:]]; runpy.run_path(p,run_name=\"__main__\")' hook --harness codex --event-name PreCompact --if-enabled",
+            "commandWindows": "cmd.exe /d /s /c \"\"%PLUGIN_ROOT%\\hooks\\llm-wiki-hook.cmd\" hook --harness codex --event-name PreCompact --if-enabled\"",
+            "timeout": 5,
+            "statusMessage": "Capturing llm-wiki pre-compact session context"
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -c 'import glob,os,runpy,sys; p=os.path.join(os.environ.get(\"PLUGIN_ROOT\",\"\"),\"hooks\",\"llm_wiki_session.py\"); xs=glob.glob(os.path.expanduser(\"~/.codex/plugins/cache/llm-wiki/wiki/*/hooks/llm_wiki_session.py\")); p=p if os.path.isfile(p) else (max(xs,key=os.path.getmtime) if xs else \"\"); sys.exit(0) if not p else None; sys.argv=[p,*sys.argv[1:]]; runpy.run_path(p,run_name=\"__main__\")' hook --harness codex --event-name PostCompact --if-enabled",
+            "commandWindows": "cmd.exe /d /s /c \"\"%PLUGIN_ROOT%\\hooks\\llm-wiki-hook.cmd\" hook --harness codex --event-name PostCompact --if-enabled\"",
+            "timeout": 5,
+            "statusMessage": "Capturing llm-wiki post-compact session context"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -c 'import glob,os,runpy,sys; p=os.path.join(os.environ.get(\"PLUGIN_ROOT\",\"\"),\"hooks\",\"llm_wiki_session.py\"); xs=glob.glob(os.path.expanduser(\"~/.codex/plugins/cache/llm-wiki/wiki/*/hooks/llm_wiki_session.py\")); p=p if os.path.isfile(p) else (max(xs,key=os.path.getmtime) if xs else \"\"); sys.exit(0) if not p else None; sys.argv=[p,*sys.argv[1:]]; runpy.run_path(p,run_name=\"__main__\")' hook --harness codex --event-name Stop --if-enabled",
+            "commandWindows": "cmd.exe /d /s /c \"\"%PLUGIN_ROOT%\\hooks\\llm-wiki-hook.cmd\" hook --harness codex --event-name Stop --if-enabled\"",
+            "timeout": 5,
+            "statusMessage": "Saving llm-wiki session checkpoint"
+          }
+        ]
+      }
+    ]
+  }
+}

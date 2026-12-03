@@ -1,22 +1,32 @@
 ---
-description: "Assess a local repo against the wiki's research body and the broader market. Gap analysis, opportunities, competitive landscape."
-argument-hint: "<repo-path> [--wiki <name>] [--local] [--retardmax]"
+description: "Assess a local repo against the active wiki's research body and the broader market. Gap analysis, opportunities, competitive landscape."
+argument-hint: "<repo-path> [--wiki <name>] [--local] [--retardmax] [--include-archived]"
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), Bash(find:*), Bash(head:*), WebFetch, WebSearch, Agent
 ---
 
 ## Your task
 
-First, check if a wiki exists by trying to read `~/wiki/_index.md` (global) and `.wiki/_index.md` (local).
+**Resolve the wiki.** Do NOT search the filesystem or read reference files — follow these steps:
+1. Read `$HOME/.config/llm-wiki/config.json`. If it has `hub_path`, expand leading `~` only (not tildes in `com~apple~CloudDocs`) and prefer that path; use `resolved_path` only as a fallback cache when the expanded `hub_path` is unavailable and `resolved_path` is initialized. If config has only `resolved_path`, use it. If the configured path can be statted but reading `wikis.json` or listing `topics/` fails with `Operation not permitted`, stop and ask the user to grant Full Disk Access/iCloud Drive access to the launcher; do not fall back to `~/wiki` or `resolved_path`. Do not write machine-specific `resolved_path` into shared configs.
+2. If no config → read `$HOME/wiki/_index.md`. If it exists → HUB = `$HOME/wiki`. If nothing found, ask the user where to create the wiki.
+3. **Wiki location** (first match): `--local` → `.wiki/` in CWD; `--wiki <name>` → `HUB/wikis.json` lookup with portable path resolution (`<HUB>`, `~`, absolute, or HUB-relative); if the registry path is stale, fall back to `HUB/topics/<name>`; CWD has `.wiki/` → use it; else → HUB.
+4. Read `<wiki>/_index.md` to verify. If missing → stop with "No wiki found. Run `/wiki init <topic>` first."
 
 Compare a local repository against the wiki's knowledge base and the broader market. Produce a comprehensive gap analysis.
 
-### Resolve wiki location
+Inventory awareness: repo/wiki/market gaps that are durable follow-ups should
+be offered as inventory candidates, especially feature candidates, source
+queues, competitor watch items, or blocked research tasks. Show a compact sample
+before creating a larger backlog. Do not use inventory records as evidence in
+the competitive analysis; cite wiki articles, raw sources, or fresh research.
 
-1. `--wiki <name>` → look up in `~/wiki/wikis.json`
+### Deviation: wiki resolution order
+
+Unlike other commands, `assess` does NOT default to HUB when no wiki is specified — gap analysis against an empty hub is meaningless. The resolution order is:
+
+1. `--wiki <name>` → look up in `HUB/wikis.json`
 2. `--local` → `.wiki/` in current directory
-3. Otherwise → ask which topic wiki to compare against
-
-If wiki does not exist, stop: "No wiki found. Run `/wiki init <topic>` first."
+3. Otherwise → ask the user which topic wiki to compare against (do not silently pick one)
 
 ### Parse $ARGUMENTS
 
@@ -24,6 +34,12 @@ If wiki does not exist, stop: "No wiki found. Run `/wiki init <topic>` first."
 - **--wiki <name>**: Which topic wiki to compare against
 - **--retardmax**: Skip planning, scan everything, cast wide net on web search
 - **--local**: Use project-local wiki
+- **--include-archived**: Explicitly allow archived wiki context. Label
+  archived-derived evidence in the report.
+
+Archived topic wikis are excluded by default, including in `--retardmax`. If
+the selected `--wiki` is archived, stop and ask the user to restore it or rerun
+with `--include-archived`.
 
 ### Compare Protocol
 
@@ -81,7 +97,7 @@ In `--retardmax` mode, add:
 
 #### Phase 5: Report
 
-Generate a comprehensive comparison report saved to the wiki's `output/` directory.
+Generate a comprehensive comparison report saved to the wiki's `output/` directory. Follow core principle #9 (chunked writes): Write frontmatter + executive summary first, then Edit to append each section.
 
 File: `output/assess-{repo-name}-{YYYY-MM-DD}.md`
 
@@ -141,6 +157,6 @@ generated: YYYY-MM-DD
 2. Update `output/_index.md`
 3. Update master `_index.md`
 4. Append to topic `log.md`: `## [YYYY-MM-DD] assess | {repo-name} → N alignments, N research gaps, N opportunities, N market gaps`
-5. Append to hub `~/wiki/log.md`
+5. Append to hub `HUB/log.md`
 
 6. Optionally suggest: specific `/wiki:research` commands for each gap found

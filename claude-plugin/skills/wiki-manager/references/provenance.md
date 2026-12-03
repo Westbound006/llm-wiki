@@ -1,8 +1,17 @@
 # Source Provenance Ledger
 
+## Locate the helper
+
+Use the bundled `bin/llm-wiki-provenance` from the installed plugin root (it ships next to
+`bin/llm-wiki`, with its stdlib-only `bin/lib/`). Claude exposes
+`$CLAUDE_PLUGIN_ROOT`; Codex supplies the installed skill path, whose plugin
+root is two directories above `skills/wiki/SKILL.md`; OpenCode uses its loaded
+plugin path. In a source checkout, use `scripts/llm-wiki-provenance`. Examples below use the
+Claude form `"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance"`. Python 3 stdlib only.
+
 ## Why
 
-`credibility-scoring.md` scores how *good* a source is. This ledger tracks a
+The credibility scoring in `research-infrastructure.md` (used by `/wiki:research` Phase 2b) scores how *good* a source is. This ledger tracks a
 different thing: source *identity* — whether two citations actually point at
 two different sources, or the same page cited two different ways
 (`http://example.com` vs `https://example.com:443/`, a percent-encoded path
@@ -16,10 +25,12 @@ gives compile and lint a number to reason with.
 
 ## Registering a source (at ingest time)
 
-After writing a raw source file, register it:
+Before writing a raw source file from a URL, register it. The same call is the
+duplicate check, so run it first (a duplicate is not re-recorded: the ledger
+is left unchanged and `duplicate_of` names the existing raw file):
 
 ```bash
-python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-provenance" source add --wiki "$WIKI" \
+python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" source add --wiki "$WIKI" \
   --url "$SOURCE_URL_OR_PATH" --raw "raw/articles/2026-04-04-example.md"
 ```
 
@@ -45,7 +56,7 @@ Before finalizing an article's `confidence` tag, check how many of its cited
 sources are actually distinct:
 
 ```bash
-python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-provenance" independence --wiki "$WIKI" \
+python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" independence --wiki "$WIKI" \
   --raw raw/papers/a.md --raw raw/articles/b.md --raw raw/articles/c.md
 ```
 
@@ -53,7 +64,7 @@ python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-provenance" independence --wiki "$
 {"cited_count": 3, "independent_count": 2, "unregistered": []}
 ```
 
-Combine this with `credibility-scoring.md`'s scoring:
+Combine this with that credibility scoring:
 
 - `confidence: high` requires `independent_count >= 2` in addition to the
   existing credibility-score threshold. An article backed by one source cited

@@ -1,5 +1,14 @@
 # Operation Transactions
 
+## Locate the helper
+
+Use the bundled `bin/llm-wiki-transaction` from the installed plugin root (it ships next to
+`bin/llm-wiki`, with its stdlib-only `bin/lib/`). Claude exposes
+`$CLAUDE_PLUGIN_ROOT`; Codex supplies the installed skill path, whose plugin
+root is two directories above `skills/wiki/SKILL.md`; OpenCode uses its loaded
+plugin path. In a source checkout, use `scripts/llm-wiki-transaction`. Examples below use the
+Claude form `"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-transaction"`. Python 3 stdlib only.
+
 ## Why
 
 Most wiki writes (ingest, compile new articles) are purely additive: nothing
@@ -75,13 +84,13 @@ Rules:
 # 1. Build the bundle (read current files, compute expected_sha256, write bundle.json)
 
 # 2. Inspect: validates every precondition, never writes anything.
-python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-transaction" inspect bundle.json --wiki "$WIKI"
+python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-transaction" inspect bundle.json --wiki "$WIKI"
 # -> {"ok": true, "approval_sha256": "<hash>", "changes": [...]}
 
 # 3. Review the inspect output (and the diff between old/new content) before applying.
 
 # 4. Apply, passing back the exact approval_sha256 from inspect.
-python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-transaction" apply bundle.json --wiki "$WIKI" \
+python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-transaction" apply bundle.json --wiki "$WIKI" \
   --approved-plan-sha256 "<hash>"
 ```
 
@@ -95,7 +104,7 @@ no-op — the plan hash doubles as the operation id.
 If a session is interrupted mid-apply, run:
 
 ```bash
-python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-transaction" recover --wiki "$WIKI"
+python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-transaction" recover --wiki "$WIKI"
 ```
 
 This finds `pending` journal entries and finishes them idempotently (skipping

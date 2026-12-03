@@ -1,5 +1,14 @@
 # Local BM25 Retrieval
 
+## Locate the helper
+
+Use the bundled `bin/llm-wiki-retrieve` from the installed plugin root (it ships next to
+`bin/llm-wiki`, with its stdlib-only `bin/lib/`). Claude exposes
+`$CLAUDE_PLUGIN_ROOT`; Codex supplies the installed skill path, whose plugin
+root is two directories above `skills/wiki/SKILL.md`; OpenCode uses its loaded
+plugin path. In a source checkout, use `scripts/llm-wiki-retrieve`. Examples below use the
+Claude form `"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-retrieve"`. Python 3 stdlib only.
+
 ## Why
 
 `/wiki:query` navigates by reading `_index.md` files and following links —
@@ -21,7 +30,7 @@ this tool already falls back to BM25-only.
 ## Building the index
 
 ```bash
-python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-retrieve" build --wiki "$WIKI"
+python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-retrieve" build --wiki "$WIKI"
 ```
 
 Rebuild after any `compile` run that added or edited articles, or before a
@@ -32,7 +41,7 @@ canonical content, safe to delete and rebuild at any time.
 ## Querying
 
 ```bash
-python3 "$CLAUDE_PLUGIN_ROOT/scripts/llm-wiki-retrieve" query --wiki "$WIKI" "how does self-attention work" --top-k 5
+python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-retrieve" query --wiki "$WIKI" "how does self-attention work" --top-k 5
 ```
 
 Returns up to `top-k` articles (deduped — best-scoring chunk per page, not

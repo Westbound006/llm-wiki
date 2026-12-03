@@ -1,30 +1,42 @@
 ---
-description: "Generate output artifacts from wiki content — summaries, reports, study guides, slide outlines, timelines, glossaries, comparisons. Outputs are filed back into the wiki."
-argument-hint: "<type> [--topic <topic>] [--sources <paths>] [--wiki <name>] [--local]"
+description: "Generate output artifacts from active wiki content — summaries, reports, study guides, slide outlines, timelines, glossaries, comparisons. Outputs are filed back into the wiki."
+argument-hint: "<type> [--topic <topic>] [--sources <paths>] [--with <wiki>...] [--include-archived] [--wiki <name>] [--local]"
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(date:*), Bash(python3:*)
 ---
 
 ## Your task
 
-First, check if a wiki exists by trying to read `~/wiki/_index.md` (global) and `.wiki/_index.md` (local).
+**Resolve the wiki.** Do NOT search the filesystem or read reference files — follow these steps:
+1. Read `$HOME/.config/llm-wiki/config.json`. If it has `hub_path`, expand leading `~` only (not tildes in `com~apple~CloudDocs`) and prefer that path; use `resolved_path` only as a fallback cache when the expanded `hub_path` is unavailable and `resolved_path` is initialized. If config has only `resolved_path`, use it. If the configured path can be statted but reading `wikis.json` or listing `topics/` fails with `Operation not permitted`, stop and ask the user to grant Full Disk Access/iCloud Drive access to the launcher; do not fall back to `~/wiki` or `resolved_path`. Do not write machine-specific `resolved_path` into shared configs.
+2. If no config → read `$HOME/wiki/_index.md`. If it exists → HUB = `$HOME/wiki`. If nothing found, ask the user where to create the wiki.
+3. **Wiki location** (first match): `--local` → `.wiki/` in CWD; `--wiki <name>` → `HUB/wikis.json` lookup with portable path resolution (`<HUB>`, `~`, absolute, or HUB-relative); if the registry path is stale, fall back to `HUB/topics/<name>`; CWD has `.wiki/` → use it; else → HUB.
+4. Read `<wiki>/_index.md` to verify. If missing → stop with "No wiki found (or no articles). Run `/wiki init` and `/wiki:compile` first."
 
 Generate an output artifact from wiki content based on $ARGUMENTS.
 
-### Resolve wiki location
-
-1. `--local` → `.wiki/`
-2. `--wiki <name>` → look up in `~/wiki/wikis.json`
-3. Current directory has `.wiki/` → use it
-4. Otherwise → `~/wiki/`
-
-If wiki does not exist or has no articles, stop: "No wiki found (or no articles). Run `/wiki init` and `/wiki:compile` first."
+Inventory and collect awareness: if the requested output is really a durable
+queue, candidate list, watch list, source backlog, or next-action table,
+recommend `/wiki:inventory` instead of creating another loose output. If the
+request needs web discovery plus a catalog of artifacts, examples, memes,
+media, tools, entities, or source candidates, recommend `/wiki:collect`
+instead. If an output report discovers durable follow-ups, include a short
+"Inventory candidates" section with a sample shape and ask before creating
+records. Do not bury ongoing tracking state in a generated report.
 
 ### Parse $ARGUMENTS
 
-- **type** (required): One of: `summary`, `report`, `study-guide`, `slides`, `timeline`, `glossary`, `comparison`
+- **type** (required): One of: `summary`, `report`, `study-guide`, `slides`, `timeline`, `glossary`, `comparison`. Use `/wiki:collect` for `type: collection` catalogs because those require discovery, dedupe, media policy, and inventory fit checks.
 - **--topic <topic>**: Focus on a specific topic or concept (matches against tags and titles)
 - **--sources <paths>**: Comma-separated list of specific wiki article paths to use
+- **--with <wiki>**: Load a supplementary wiki as additional context. The primary wiki (`--wiki`) provides the **subject** (what to write about); `--with` wikis provide **craft/skill** knowledge (how to write it). Multiple `--with` flags allowed. Example: `--wiki quantum-computing --with article-writing` uses quantum-computing for domain content and article-writing for structure, hooks, and writing techniques.
 - **--retardmax**: Ship it NOW. Don't agonize over structure or completeness. Generate a rough-but-useful output fast, covering everything the wiki has. Better to have something imperfect now than something perfect never.
+- **--include-archived**: Explicitly allow archived primary or supplementary
+  wiki context. Label archived-derived material in the generated output.
+
+Archived wikis are excluded by default, including from `--retardmax`. If the
+primary target or a `--with` wiki is archived, stop unless
+`--include-archived` is present. Never silently mix archived citations into an
+active output.
 
 ### Output Types
 
@@ -61,9 +73,17 @@ When `--retardmax` is set:
    - If `--topic` provided: search wiki indexes for matching articles by tag/title, read them
    - If neither: read `wiki/_index.md` for an overview, read articles from each category
 
-2. **Generate**: Create the artifact in the format specified for the output type. Draw only from wiki content.
+2. **Load supplementary wikis** (if `--with` specified):
+   - For each `--with <name>`, look up in `HUB/wikis.json`
+   - Read the supplementary wiki's `_index.md` and relevant articles
+   - These provide **craft/skill context** — techniques, frameworks, writing patterns, best practices
+   - The primary wiki provides the **subject matter** — facts, research, domain knowledge
+   - When generating, apply the supplementary wiki's techniques to the primary wiki's content
+   - Example: `--with article-writing` means use that wiki's knowledge about hooks, structure, E-E-A-T, viral patterns, debunking techniques, etc. when crafting the output
 
-3. **Save**: Write to `output/{type}-{topic-slug}-{YYYY-MM-DD}.md` with frontmatter:
+3. **Generate**: Create the artifact in the format specified for the output type. Draw domain content from the primary wiki and craft/technique guidance from `--with` wikis.
+
+3. **Save**: Write to `output/{type}-{topic-slug}-{YYYY-MM-DD}.md`. Follow core principle #9 (chunked writes): Write frontmatter + first section, then Edit to append remaining sections. With frontmatter:
    ```
    ---
    title: "Output Title"
