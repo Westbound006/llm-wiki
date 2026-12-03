@@ -348,7 +348,8 @@ The `inbox/` directory is a drop zone. Users dump files there via Finder, `cp`, 
 Before writing the raw source file, register it in the provenance ledger (see
 `references/provenance.md`) with `python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" source add --wiki "$WIKI" --url "<source>" --raw "raw/<type>/<slug>.md"`,
 so compile/lint can tell independent sources from one page cited under
-different URL spellings. If the response has `"is_new": false`
+different URL spellings. If the response has `"generic": true` (a bare
+homepage), nothing was registered — suggest the specific page URL. If the response has `"is_new": false`
 (`duplicate_of` names the existing raw source), stop and ask the user before
 creating a second raw file for what looks like the same resource.
 

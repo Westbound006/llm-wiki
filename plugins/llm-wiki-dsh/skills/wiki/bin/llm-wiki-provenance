@@ -4,7 +4,7 @@
 Usage:
     llm-wiki-provenance normalize-url <url>
     llm-wiki-provenance source add --wiki <path> --url <url> --raw <raw/type/slug.md> [--link-duplicate]
-    llm-wiki-provenance source backfill --wiki <path> [--apply]
+    llm-wiki-provenance source backfill --wiki <path> [--rebuild] [--apply]
     llm-wiki-provenance source list --wiki <path>
     llm-wiki-provenance independence --wiki <path> [--raw <path> ...]   (no --raw = article with empty sources:)
 """
@@ -39,6 +39,8 @@ def main() -> int:
     p_backfill = source_sub.add_parser("backfill", help="register existing raw/ files by their source: URL (dry run unless --apply)")
     p_backfill.add_argument("--wiki", required=True)
     p_backfill.add_argument("--apply", action="store_true", help="write the ledger; default is a dry run")
+    p_backfill.add_argument("--rebuild", action="store_true",
+                            help="discard existing entries and recompute every identity with current rules")
 
     p_list = source_sub.add_parser("list")
     p_list.add_argument("--wiki", required=True)
@@ -63,7 +65,7 @@ def main() -> int:
             return 0
 
         if args.command == "source" and args.source_command == "backfill":
-            print(json.dumps(prov.backfill(wiki_root, dry_run=not args.apply), indent=2))
+            print(json.dumps(prov.backfill(wiki_root, dry_run=not args.apply, rebuild=args.rebuild), indent=2))
             return 0
 
         if args.command == "source" and args.source_command == "list":

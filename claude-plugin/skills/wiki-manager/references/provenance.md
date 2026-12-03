@@ -102,7 +102,10 @@ Combine this with that credibility scoring:
 (`:443` on https, `:80` on http), IDNA-encoding of non-ASCII hosts,
 percent-encoding of *unreserved* characters only (`%7E` → `~`; `%2F` is left
 alone because decoding it would change the path's segment structure), and a
-single trailing slash on a non-root path. It drops the fragment (`#...`).
+single trailing slash on a non-root path. It drops plain in-page anchors
+(`#section-2`) but keeps routing fragments that select a different document
+inside a web app — any fragment starting with `/` or `!` or containing `/`
+(Gmail `#inbox/<id>`, `#/doc/1`) — so separate emails never collapse.
 `http://` and `https://` are deliberately kept as different identities (a
 site can serve different content on each). Query strings are preserved as-is and not reordered — this is a deliberately
 conservative normalizer that only collapses spellings that are provably the
@@ -110,6 +113,18 @@ same resource, not a general URL canonicalizer.
 
 Non-URL sources (bare file paths, `"MANUAL"`) pass through unchanged — they
 have no alternate spellings to collapse.
+
+**Generic homepages are never registered.** A bare site root with no path,
+query or routing fragment (`https://www.gedmatch.com/`, `https://you.23andme.com/`)
+names a website, not a document, so it cannot prove two raw files are the same
+source. `source add` returns `"generic": true` and writes nothing; backfill
+counts them as `skipped_generic`; independence ignores any such entry left by
+an older version. When a raw source's `source:` is a homepage, suggest
+recording the specific page URL instead.
+
+Two raw files with the *same specific* URL (two excerpts of one page, two
+reports exported from one tree-person URL) are deliberately one source:
+independence measures where evidence comes from, not how many files hold it.
 
 ## Ledger location
 
@@ -135,12 +150,26 @@ python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" source backfill --wiki "
 python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" source backfill --wiki "$WIKI" --apply
 ```
 
-The report lists `dry_run`, `scanned`, `new_identities`, `linked_duplicates`,
+The report lists `dry_run`, `rebuild`, `previous_entries`, `scanned`, `new_identities`, `linked_duplicates`,
 `already_registered`, `skipped_non_url` (e.g. `MANUAL`, Google Drive labels,
 `file://` or bare paths, malformed URLs — they stay unregistered),
-`skipped_unreadable` (non-UTF-8 files; mention any to the user) and up to 50
-`duplicate_groups`. Only single-line `source:` scalars are read (quotes and a
-trailing ` # comment` are stripped); list-form values are skipped. It only
-writes the ledger file under `.wiki-provenance/`; it never edits raw or wiki
-files, so it is an additive write outside the transaction helper's scope.
-Re-running is idempotent.
+`skipped_generic` (homepage URLs, see above), `skipped_unreadable` (non-UTF-8
+files; mention any to the user), `duplicate_group_count` and up to 50
+`duplicate_groups`. Before applying, show the user each duplicate group's
+shared URL with a few file titles so they can confirm the files really share
+one source. Only single-line `source:` scalars are read (quotes and a trailing
+` # comment` are stripped); list-form values are skipped. Backfill only writes
+the ledger file under `.wiki-provenance/`; it never edits raw or wiki files, so
+it is an additive write outside the transaction helper's scope. Re-running is
+idempotent.
+
+Ledgers written by v1.0.2 or earlier may hold homepage or email-collapsed
+links. Rebuild them from scratch with the current rules (dry run first):
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" source backfill --wiki "$WIKI" --rebuild
+python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" source backfill --wiki "$WIKI" --rebuild --apply
+```
+
+A rebuild resets every entry's `first_seen` to the rebuild time and drops
+entries whose raw file is gone or no longer has a URL `source:`.
