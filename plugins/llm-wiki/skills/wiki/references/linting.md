@@ -537,6 +537,7 @@ See `references/provenance.md`. For each `confidence: high` article:
 
 - [ ] `independent_count >= 2` for every `confidence: high` article. Otherwise it is single-sourced regardless of the credibility score of its one source; cap at `medium`.
 - [ ] Report any `unregistered` raw paths as unverified so a later pass can register them.
+- [ ] If the wiki has no `.wiki-provenance/sources.json`, say so first: without a ledger this check can only flag articles citing fewer than two raw files, not one source saved twice. Recommend a `source backfill` dry run (see `references/provenance.md`); never run `--apply` during lint without the user's approval.
 
 **Auto-fix**: set `confidence: medium` (frontmatter edit only, via the transaction helper). Never raise confidence automatically.
 

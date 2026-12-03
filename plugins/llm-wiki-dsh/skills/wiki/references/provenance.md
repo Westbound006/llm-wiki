@@ -50,6 +50,17 @@ conservative but not infallible — e.g. a paywalled mirror at a different
 host is correctly treated as a different source even if it covers the same
 topic).
 
+If the user wants to keep a second raw file for the **same** resource (for
+example a re-capture of the same page), record it under the existing
+identity after writing it, so it never counts as extra corroboration:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" source add --wiki "$WIKI" \
+  --url "<url>" --raw "raw/<type>/<slug>.md" --link-duplicate
+```
+
+If the user says it is genuinely a different resource, do not link it.
+
 ## Checking independence (at compile / lint time)
 
 Before finalizing an article's `confidence` tag, check how many of its cited
@@ -75,7 +86,8 @@ Combine this with that credibility scoring:
   `/wiki:ingest "text"` with no URL). Treat them as their own independent
   identity — this ledger only ever *collapses* duplicates it can prove,
   never invents ones the article didn't cite — but note in the lint report
-  that they're unverified so a future pass can register them retroactively.
+  that they're unverified so a future pass can register them retroactively
+  (see "Backfilling an existing wiki" below).
 
 ## URL normalization rules
 
@@ -94,8 +106,33 @@ have no alternate spellings to collapse.
 ## Ledger location
 
 `<wiki>/.wiki-provenance/sources.json` — one entry per distinct normalized
-identity, keyed by a short id derived from the identity hash. This is a
-derived cache like `.wiki-index/`, not canonical content; it can be rebuilt
-by re-running `source add` for every raw source's `source:` frontmatter
-field if it's ever lost, though history (`first_seen`) would not be
-recoverable.
+identity, keyed by a short id derived from the identity hash. Each entry keeps
+`raw_path` (first seen) and `raw_paths` (every raw file recorded for that
+identity; entries written before `raw_paths` existed fall back to `raw_path`).
+This is a derived cache like `.wiki-index/`, not canonical content; it can be
+rebuilt with `source backfill` if it's ever lost, though history
+(`first_seen`) would not be recoverable.
+
+## Backfilling an existing wiki
+
+Wikis ingested before the ledger existed have no `sources.json`, so every
+cited raw path is `unregistered` and independence can only catch articles
+that cite fewer than two raw files — not one page saved twice. Backfill
+registers each `raw/**/*.md` whose frontmatter `source:` is an http(s) URL,
+linking files that normalize to the same URL under one identity. Dry run
+first (writes nothing), show the user the report, apply only on approval:
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" source backfill --wiki "$WIKI"
+python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" source backfill --wiki "$WIKI" --apply
+```
+
+The report lists `dry_run`, `scanned`, `new_identities`, `linked_duplicates`,
+`already_registered`, `skipped_non_url` (e.g. `MANUAL`, Google Drive labels,
+`file://` or bare paths, malformed URLs — they stay unregistered),
+`skipped_unreadable` (non-UTF-8 files; mention any to the user) and up to 50
+`duplicate_groups`. Only single-line `source:` scalars are read (quotes and a
+trailing ` # comment` are stripped); list-form values are skipped. It only
+writes the ledger file under `.wiki-provenance/`; it never edits raw or wiki
+files, so it is an additive write outside the transaction helper's scope.
+Re-running is idempotent.

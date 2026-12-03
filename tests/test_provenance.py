@@ -120,6 +120,100 @@ class TestLedger(unittest.TestCase):
         self.assertEqual(len(sources), 1)
         self.assertEqual(sources[0]["raw_path"], "raw/articles/a.md")
 
+    # --- duplicate linking & backfill -------------------------------------
+
+    def _raw(self, rel, source):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'---\ntitle: "x"\nsource: {source}\ntype: articles\n---\nbody\n', encoding="utf-8")
+
+    def test_default_add_leaves_ledger_unchanged_on_duplicate(self):
+        prov.add_source(self.root, "https://example.com/a", "raw/articles/a.md")
+        result = prov.add_source(self.root, "https://Example.com/a/", "raw/articles/b.md")
+        self.assertFalse(result["is_new"])
+        self.assertFalse(result["linked"])
+        indep = prov.independent_count(self.root, ["raw/articles/a.md", "raw/articles/b.md"])
+        self.assertEqual(indep["unregistered"], ["raw/articles/b.md"])
+
+    def test_linked_duplicate_counts_as_one_identity(self):
+        prov.add_source(self.root, "https://example.com/a", "raw/articles/a.md")
+        result = prov.add_source(self.root, "https://example.com:443/a", "raw/articles/b.md", link_duplicate=True)
+        self.assertTrue(result["linked"])
+        indep = prov.independent_count(self.root, ["raw/articles/a.md", "raw/articles/b.md"])
+        self.assertEqual(indep["cited_count"], 2)
+        self.assertEqual(indep["independent_count"], 1)
+        self.assertEqual(indep["unregistered"], [])
+
+    def test_linking_is_idempotent(self):
+        prov.add_source(self.root, "https://example.com/a", "raw/articles/a.md")
+        prov.add_source(self.root, "https://example.com/a", "raw/articles/b.md", link_duplicate=True)
+        prov.add_source(self.root, "https://example.com/a", "raw/articles/b.md", link_duplicate=True)
+        entry = prov.list_sources(self.root)[0]
+        self.assertEqual(entry["raw_paths"], ["raw/articles/a.md", "raw/articles/b.md"])
+
+    def test_legacy_entry_without_raw_paths_still_resolves(self):
+        prov.add_source(self.root, "https://example.com/a", "raw/articles/a.md")
+        ledger = prov._load_ledger(self.root)
+        for entry in ledger["sources"].values():
+            entry.pop("raw_paths")
+        prov._save_ledger(self.root, ledger)
+        indep = prov.independent_count(self.root, ["raw/articles/a.md"])
+        self.assertEqual(indep["unregistered"], [])
+
+    def test_backfill_dry_run_writes_nothing(self):
+        self._raw("raw/articles/a.md", "https://example.com/a")
+        report = prov.backfill(self.root, dry_run=True)
+        self.assertEqual(report["new_identities"], 1)
+        self.assertEqual(prov.list_sources(self.root), [])
+
+    def test_backfill_registers_links_and_skips(self):
+        self._raw("raw/articles/a.md", '"https://example.com/a"')
+        self._raw("raw/notes/b.md", "https://EXAMPLE.com/a/")
+        self._raw("raw/notes/c.md", "MANUAL")
+        self._raw("raw/notes/d.md", "Google Drive: folder")
+        (self.root / "raw" / "_index.md").write_text("# Index\n", encoding="utf-8")
+        dry = prov.backfill(self.root, dry_run=True)
+        report = prov.backfill(self.root, dry_run=False)
+        for key in ("scanned", "new_identities", "linked_duplicates", "skipped_non_url"):
+            self.assertEqual(dry[key], report[key], key)
+        self.assertEqual(report["scanned"], 4)
+        self.assertEqual(report["new_identities"], 1)
+        self.assertEqual(report["linked_duplicates"], 1)
+        self.assertEqual(report["skipped_non_url"], 2)
+        self.assertEqual(report["duplicate_groups"], [["raw/articles/a.md", "raw/notes/b.md"]])
+        indep = prov.independent_count(self.root, ["raw/articles/a.md", "raw/notes/b.md"])
+        self.assertEqual(indep["independent_count"], 1)
+        again = prov.backfill(self.root, dry_run=False)
+        self.assertEqual(again["already_registered"], 2)
+        self.assertEqual(again["new_identities"] + again["linked_duplicates"], 0)
+
+    def test_backfill_requires_raw_dir(self):
+        with self.assertRaises(ValueError):
+            prov.backfill(self.root, dry_run=True)
+
+    def test_backfill_handles_messy_frontmatter(self):
+        raw = self.root / "raw" / "notes"
+        raw.mkdir(parents=True)
+        (raw / "bom.md").write_text("\ufeff---\nsource: https://bom.com/x\n---\n", encoding="utf-8")
+        (raw / "comment.md").write_text("---\nsource: https://c.com/x # note\n---\n", encoding="utf-8")
+        (raw / "qcomment.md").write_text('---\nsource: "https://c.com/x" # note\n---\n', encoding="utf-8")
+        (raw / "badipv6.md").write_text("---\nsource: http://[::1\n---\n", encoding="utf-8")
+        (raw / "nohost.md").write_text("---\nsource: https://\n---\n", encoding="utf-8")
+        (raw / "space.md").write_text("---\nsource: https://sp.com/a b\n---\n", encoding="utf-8")
+        report = prov.backfill(self.root, dry_run=False)
+        self.assertEqual(report["scanned"], 6)
+        self.assertEqual(report["new_identities"], 2)      # bom.com, c.com
+        self.assertEqual(report["linked_duplicates"], 1)   # comment + qcomment share c.com/x
+        self.assertEqual(report["skipped_non_url"], 3)
+        normalized = sorted(s["normalized"] for s in prov.list_sources(self.root))
+        self.assertEqual(normalized, ["https://bom.com/x", "https://c.com/x"])
+
+    def test_dry_run_creates_no_directory(self):
+        (self.root / "raw").mkdir()
+        prov.backfill(self.root, dry_run=True)
+        prov.independent_count(self.root, ["raw/a.md"])
+        self.assertFalse((self.root / ".wiki-provenance").exists())
+
 
 if __name__ == "__main__":
     unittest.main()
