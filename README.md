@@ -23,6 +23,10 @@ LLM-compiled knowledge bases for any AI agent. Capture rough Ideas, research and
 
 ## Changelog
 
+**v1.0.3** — **Fork: no false source merges.** Provenance never registers
+bare homepage URLs, keeps routing fragments such as Gmail `#inbox/<id>`, and
+`source backfill --rebuild` recomputes ledgers written by older rules.
+
 **v1.0.2** — **Fork: zero-source articles in C21.** `independence` accepts no
 `--raw` (empty `sources:` returns 0 and is capped), results carry
 `below_threshold`, and provenance docs are corrected.
