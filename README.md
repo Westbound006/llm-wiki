@@ -23,6 +23,10 @@ LLM-compiled knowledge bases for any AI agent. Capture rough Ideas, research and
 
 ## Changelog
 
+**v1.0.2** — **Fork: zero-source articles in C21.** `independence` accepts no
+`--raw` (empty `sources:` returns 0 and is capped), results carry
+`below_threshold`, and provenance docs are corrected.
+
 **v1.0.1** — **Fork: source-independence backfill.** Provenance ledger
 records duplicate raw files under one source identity, adds `source backfill`
 (dry run by default) for wikis ingested before the ledger existed, and C21
