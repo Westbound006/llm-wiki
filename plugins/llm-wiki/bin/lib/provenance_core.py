@@ -109,7 +109,9 @@ def is_generic_url(normalized: str) -> bool:
     "https://www.gedmatch.com/". A homepage names a website, not a document,
     so it can never prove that two raw files are the same source."""
     parts = urlsplit(normalized)
-    return bool(parts.scheme) and parts.path in ("", "/") and not parts.query and not parts.fragment
+    # "#/", "#!" and "#!/" are a hash-router's root page -- still the homepage.
+    return (bool(parts.scheme) and parts.path in ("", "/") and not parts.query
+            and parts.fragment in ("", "/", "!", "!/"))
 
 
 def identity_hash(normalized: str) -> str:

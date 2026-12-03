@@ -248,7 +248,8 @@ class TestLedger(unittest.TestCase):
         self.assertTrue(prov.normalize_url("https://app.example.com/#/doc/1").endswith("#/doc/1"))
 
     def test_is_generic_url(self):
-        for url in ("https://www.gedmatch.com/", "https://you.23andme.com", "HTTPS://DNAGenics.com:443/"):
+        for url in ("https://www.gedmatch.com/", "https://you.23andme.com", "HTTPS://DNAGenics.com:443/",
+                    "https://app.example.com/#/", "https://app.example.com/#!"):
             self.assertTrue(prov.is_generic_url(prov.normalize_url(url)), url)
         for url in ("https://www.geneticlifehacks.com/mthfr/", "https://example.com/?id=3",
                     "https://mail.google.com/#inbox/abc"):

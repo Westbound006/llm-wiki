@@ -157,16 +157,19 @@ The report lists `dry_run`, `rebuild`, `previous_entries`, `scanned`, `new_ident
 files; mention any to the user), `duplicate_group_count` and up to 50
 `duplicate_groups`. Before applying, show the user each duplicate group's
 shared URL with a few file titles so they can confirm the files really share
-one source.
+one source. Only single-line `source:` scalars are read (quotes and a trailing
+` # comment` are stripped); list-form values are skipped. Backfill only writes
+the ledger file under `.wiki-provenance/`; it never edits raw or wiki files, so
+it is an additive write outside the transaction helper's scope. Re-running is
+idempotent.
 
-Ledgers written before v1.0.3 may hold homepage or email-collapsed links.
-Rebuild them from scratch with the current rules (dry run first):
+Ledgers written by v1.0.2 or earlier may hold homepage or email-collapsed
+links. Rebuild them from scratch with the current rules (dry run first):
 
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" source backfill --wiki "$WIKI" --rebuild
 python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance" source backfill --wiki "$WIKI" --rebuild --apply
-``` Only single-line `source:` scalars are read (quotes and a
-trailing ` # comment` are stripped); list-form values are skipped. It only
-writes the ledger file under `.wiki-provenance/`; it never edits raw or wiki
-files, so it is an additive write outside the transaction helper's scope.
-Re-running is idempotent.
+```
+
+A rebuild resets every entry's `first_seen` to the rebuild time and drops
+entries whose raw file is gone or no longer has a URL `source:`.
