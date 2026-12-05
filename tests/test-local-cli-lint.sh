@@ -792,6 +792,36 @@ else
   log_fail "nested raw namespaces retain type placement and receive navigable indexes" "$nested_raw_output"
 fi
 
+raw_archive="$tmpdir/raw-archive"
+mkdir "$raw_archive"
+cp -R "$GOLDEN/." "$raw_archive/"
+mkdir -p "$raw_archive/raw/_duplicates"
+cp "$raw_archive/raw/articles/2026-01-01-sample-article.md" \
+  "$raw_archive/raw/_duplicates/2026-01-01-sample-article-copy.md"
+cat > "$raw_archive/raw/_duplicates/_index.md" <<'EOF'
+# Duplicates Index
+
+> Archived same-content copies (owner-managed).
+
+| File | Reason |
+|------|--------|
+| [2026-01-01-sample-article-copy.md](2026-01-01-sample-article-copy.md) | Smaller copy of raw/articles/2026-01-01-sample-article.md |
+EOF
+set +e
+raw_archive_report="$("$CLI" lint "$raw_archive" 2>&1)"
+raw_archive_fix="$("$CLI" lint --fix "$raw_archive" 2>&1)"
+set -e
+if ! grep -q "_duplicates.*wrong directory\|wrong directory.*_duplicates\|Unexpected file or directory in raw/" <<<"$raw_archive_report" \
+  && ! grep -q "_duplicates.*not referenced" <<<"$raw_archive_report" \
+  && [ -f "$raw_archive/raw/_duplicates/2026-01-01-sample-article-copy.md" ] \
+  && [ ! -f "$raw_archive/raw/articles/2026-01-01-sample-article-copy.md" ]; then
+  log_pass "raw/_ archive folders are not moved, flagged unknown, or counted as uncompiled"
+else
+  log_fail "raw/_ archive folders are not moved, flagged unknown, or counted as uncompiled" "$raw_archive_report
+--- fix ---
+$raw_archive_fix"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"
@@ -834,9 +864,9 @@ engine_json="$("$CLI" lint "$engine_wiki" --json 2>&1)"
 engine_json_rc=$?
 set -e
 if [ "$engine_text_rc" -eq 0 ] \
-  && grep -q '^Engine: 1.0.3' <<<"$engine_text" \
+  && grep -q '^Engine: 1.0.4' <<<"$engine_text" \
   && [ "$engine_json_rc" -eq 0 ] \
-  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.3"; assert "commit" in data["engine"]' <<<"$engine_json"; then
+  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.4"; assert "commit" in data["engine"]' <<<"$engine_json"; then
   log_pass "lint text and JSON reports identify the checker engine"
 else
   log_fail "lint text and JSON reports identify the checker engine" "$engine_text $engine_json"

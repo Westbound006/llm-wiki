@@ -268,7 +268,7 @@ Any file that is not in the canonical allowlist for its location is either a use
 | `HUB/topics/` | active topic directories plus `.archive/` |
 | `HUB/topics/.archive/` | archived topic directories |
 | Topic wiki root | `_index.md`, `README.md`, `config.md`, `schema.md`, `log.md`, `raw/`, `wiki/`, `inventory/`, `datasets/`, `output/`, `inbox/`, `.obsidian/`, `.librarian/`, `.audit/`, `.research-session.json`, `.thesis-session.json`, `.session-events.jsonl`, `.session-checkpoint.json` |
-| `raw/` | `_index.md`, `articles/`, `papers/`, `repos/`, `notes/`, `data/` |
+| `raw/` | `_index.md`, `articles/`, `papers/`, `repos/`, `notes/`, `data/`, plus owner-managed archive folders whose name starts with `_` (e.g. `_duplicates/`) |
 | `wiki/` | `_index.md`, `concepts/`, `topics/`, `references/`, `theses/` |
 | `inventory/` | `_index.md`, `items/`, `ideas/`, `candidates/`, `entities/`, `corpora/`, `views/` |
 | `datasets/` | `_index.md` + dataset slug directories |
@@ -279,6 +279,7 @@ Any file that is not in the canonical allowlist for its location is either a use
 | `datasets/<slug>/` | `_index.md`, `MANIFEST.md`, `samples/`, `profiles/`, `queries/` |
 | `datasets/<slug>/{samples,profiles,queries}/` | `_index.md` + `*.md` notes |
 | `inbox/` | `.processed/`, `.unknown/`, user-dropped files |
+| `raw/_<name>/` (archive) | `_index.md` + archived raw `*.md` files. Files keep their original `type:`; lint never moves them back into `raw/<type>/` (even with `--fix`), never reports them as unknown, and never counts them as uncompiled sources. The archive's own `_index.md` is still checked |
 
 When the hub or topic wiki root is itself a Git repository root (a `.git`
 directory or worktree `.git` file exists there), also allow the repository's

@@ -28,7 +28,7 @@ from typing import Any
 
 
 RAW_TYPES = {"articles", "papers", "repos", "notes", "data"}
-LLM_WIKI_VERSION = "1.0.3"
+LLM_WIKI_VERSION = "1.0.4"
 ARTICLE_CATEGORIES = {"concept", "topic", "reference"}
 ARTICLE_DIRS = {
     "concept": "concepts",
@@ -900,12 +900,28 @@ def fix_legacy_wiki_frontmatter(ctx: LintContext) -> None:
         load_documents(ctx)
 
 
+def is_raw_archive_path(root: Path, path: Path) -> bool:
+    """True for anything under a raw/ child folder whose name starts with "_"
+    (e.g. raw/_duplicates/). Such folders are deliberate, owner-managed
+    archives: their files keep their original type: frontmatter but must not
+    be moved back into raw/<type>/, reported as unknown, or counted as
+    uncompiled sources. The archive's own _index.md is still checked."""
+    try:
+        rel = path.resolve().relative_to(root.resolve())
+    except (OSError, ValueError):
+        return False
+    parts = rel.parts
+    return len(parts) >= 2 and parts[0] == "raw" and parts[1].startswith("_") and parts[1] != "_index.md"
+
+
 def canonical_path_for(root: Path, doc: Document) -> Path | None:
     rel = doc.path.resolve().relative_to(root)
     parts = rel.parts
     if not parts:
         return None
     fm = doc.frontmatter
+    if parts[0] == "raw" and is_raw_archive_path(root, doc.path):
+        return doc.path  # archived on purpose; never move it back
     if parts[0] == "raw":
         source_type = fm.get("type")
         if source_type in RAW_TYPES:
@@ -997,7 +1013,7 @@ def check_unknown_files(ctx: LintContext) -> None:
         if child.name not in root_allowed:
             handle_unknown(ctx, child, "Unexpected file or directory at wiki root.")
 
-    scan_fixed_allowed(ctx, ctx.root / "raw", RAW_ALLOWED, "raw/")
+    scan_fixed_allowed(ctx, ctx.root / "raw", RAW_ALLOWED, "raw/", allow_archive_dirs=True)
     scan_fixed_allowed(ctx, ctx.root / "wiki", WIKI_ALLOWED, "wiki/")
     scan_fixed_allowed(ctx, ctx.root / "inventory", INVENTORY_ALLOWED, "inventory/")
 
@@ -1061,10 +1077,18 @@ def check_unknown_files(ctx: LintContext) -> None:
                     handle_unknown(ctx, child, f"Unexpected file in {ctx.rel(path)}/.")
 
 
-def scan_fixed_allowed(ctx: LintContext, directory: Path, allowed: set[str], label: str) -> None:
+def scan_fixed_allowed(
+    ctx: LintContext,
+    directory: Path,
+    allowed: set[str],
+    label: str,
+    allow_archive_dirs: bool = False,
+) -> None:
     if not directory.exists():
         return
     for child in sorted(directory.iterdir()):
+        if allow_archive_dirs and child.is_dir() and child.name.startswith("_"):
+            continue  # owner-managed archive folder (see is_raw_archive_path)
         if child.name not in allowed:
             handle_unknown(ctx, child, f"Unexpected file or directory in {label}.")
 
@@ -1879,6 +1903,8 @@ def check_tags(ctx: LintContext) -> None:
 def check_coverage(ctx: LintContext) -> None:
     unreferenced: list[Path] = []
     for raw_file in content_markdown_files(ctx.root / "raw"):
+        if is_raw_archive_path(ctx.root, raw_file):
+            continue  # archived copies are not uncompiled sources
         doc = ctx.documents.get(raw_file.resolve())
         if doc and "collection-manifest" in as_string_list(doc.frontmatter.get("tags")):
             continue
