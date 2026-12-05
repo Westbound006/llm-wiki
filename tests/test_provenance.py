@@ -298,6 +298,13 @@ class TestLedger(unittest.TestCase):
         self.assertEqual(report["skipped_generic"], 2)
         self.assertEqual(prov.list_sources(self.root), [])
 
+    def test_backfill_skips_raw_archive_folders(self):
+        self._raw("raw/articles/a.md", "https://example.com/a")
+        self._raw("raw/_duplicates/a-copy.md", "https://example.com/a")
+        report = prov.backfill(self.root, dry_run=False)
+        self.assertEqual(report["scanned"], 1)
+        self.assertEqual(report["linked_duplicates"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -252,6 +252,8 @@ def backfill(wiki_root: Path, dry_run: bool = True, rebuild: bool = False) -> di
     for path in sorted(raw_dir.rglob("*.md")):
         if path.name == "_index.md" or not path.is_file():
             continue
+        if path.relative_to(raw_dir).parts[0].startswith("_"):
+            continue  # owner-managed archive folder such as raw/_duplicates/
         report["scanned"] += 1
         rel = path.relative_to(wiki_root).as_posix()
         try:
