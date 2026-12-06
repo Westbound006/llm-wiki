@@ -837,6 +837,14 @@ The same source with an encoded space: [Title Cased Source](../../raw/articles/2
 
 A real dead link stays reported: [Gone](../references/really-missing.md).
 EOF
+python3 - "$link_forms/wiki/references/sample-reference.md" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+text = text.replace("\n---\n", "\nnotes: |\n```\n---\n", 1)
+text += "\nDead link after a fence-like frontmatter line: [Gone](../concepts/fm-missing.md).\n"
+open(path, "w", encoding="utf-8").write(text)
+PY
 sed -i.bak 's|(<2026-01-03-Title Cased Source.md>)|(2026-01-03-Title%20Cased%20Source.md)|' \
   "$link_forms/raw/articles/_index.md"
 rm -f "$link_forms/raw/articles/_index.md.bak"
@@ -848,7 +856,8 @@ if grep -q '2026-01-03-Title%20Cased%20Source.md' "$link_forms/raw/articles/_ind
   && ! grep -q "fenced-example.md" <<<"$link_forms_report" \
   && ! grep -q "missing file: .*Title%20Cased" <<<"$link_forms_report" \
   && ! grep -q "entry is missing from directory index" <<<"$link_forms_report" \
-  && grep -q "Markdown link points to missing file: ../references/really-missing.md" <<<"$link_forms_report"; then
+  && grep -q "Markdown link points to missing file: ../references/really-missing.md" <<<"$link_forms_report" \
+  && grep -q "Markdown link points to missing file: ../concepts/fm-missing.md" <<<"$link_forms_report"; then
   log_pass "link checks skip code examples and decode percent-encoded targets"
 else
   log_fail "link checks skip code examples and decode percent-encoded targets" "$link_forms_report"

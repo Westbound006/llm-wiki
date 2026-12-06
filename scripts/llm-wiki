@@ -1546,7 +1546,14 @@ def check_links(ctx: LintContext) -> None:
         if rel.parts[0] not in {"wiki", "inventory"}:
             continue
         # Links shown as examples inside fenced or inline code are not links.
-        full_text = strip_markdown_code(doc.path.read_text(encoding="utf-8"))
+        # Strip code from the body only: a fence-like line inside YAML
+        # frontmatter must not blank the rest of the file.
+        raw_text = doc.path.read_text(encoding="utf-8")
+        split = split_markdown_frontmatter(raw_text)
+        if split:
+            full_text = split[0] + "\n" + strip_markdown_code(split[1])
+        else:
+            full_text = strip_markdown_code(raw_text)
         for link in extract_markdown_links(full_text):
             if not is_local_markdown_link(link):
                 continue
