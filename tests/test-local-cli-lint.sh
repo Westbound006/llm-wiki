@@ -822,6 +822,47 @@ else
 $raw_archive_fix"
 fi
 
+link_forms="$tmpdir/link-forms"
+mkdir "$link_forms"
+cp -R "$GOLDEN/." "$link_forms/"
+cat >> "$link_forms/wiki/concepts/sample-concept.md" <<'EOF'
+
+Example syntax, not a citation: `[Display Text](path/to/inline-example.md)`.
+
+```markdown
+[Display Name](../category/fenced-example.md)
+```
+
+The same source with an encoded space: [Title Cased Source](../../raw/articles/2026-01-03-Title%20Cased%20Source.md).
+
+A real dead link stays reported: [Gone](../references/really-missing.md).
+EOF
+python3 - "$link_forms/wiki/references/sample-reference.md" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+text = text.replace("\n---\n", "\nnotes: |\n```\n---\n", 1)
+text += "\nDead link after a fence-like frontmatter line: [Gone](../concepts/fm-missing.md).\n"
+open(path, "w", encoding="utf-8").write(text)
+PY
+sed -i.bak 's|(<2026-01-03-Title Cased Source.md>)|(2026-01-03-Title%20Cased%20Source.md)|' \
+  "$link_forms/raw/articles/_index.md"
+rm -f "$link_forms/raw/articles/_index.md.bak"
+set +e
+link_forms_report="$("$CLI" lint "$link_forms" 2>&1)"
+set -e
+if grep -q '2026-01-03-Title%20Cased%20Source.md' "$link_forms/raw/articles/_index.md" \
+  && ! grep -q "inline-example.md" <<<"$link_forms_report" \
+  && ! grep -q "fenced-example.md" <<<"$link_forms_report" \
+  && ! grep -q "missing file: .*Title%20Cased" <<<"$link_forms_report" \
+  && ! grep -q "entry is missing from directory index" <<<"$link_forms_report" \
+  && grep -q "Markdown link points to missing file: ../references/really-missing.md" <<<"$link_forms_report" \
+  && grep -q "Markdown link points to missing file: ../concepts/fm-missing.md" <<<"$link_forms_report"; then
+  log_pass "link checks skip code examples and decode percent-encoded targets"
+else
+  log_fail "link checks skip code examples and decode percent-encoded targets" "$link_forms_report"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"
@@ -864,9 +905,9 @@ engine_json="$("$CLI" lint "$engine_wiki" --json 2>&1)"
 engine_json_rc=$?
 set -e
 if [ "$engine_text_rc" -eq 0 ] \
-  && grep -q '^Engine: 1.0.4' <<<"$engine_text" \
+  && grep -q '^Engine: 1.0.5' <<<"$engine_text" \
   && [ "$engine_json_rc" -eq 0 ] \
-  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.4"; assert "commit" in data["engine"]' <<<"$engine_json"; then
+  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.5"; assert "commit" in data["engine"]' <<<"$engine_json"; then
   log_pass "lint text and JSON reports identify the checker engine"
 else
   log_fail "lint text and JSON reports identify the checker engine" "$engine_text $engine_json"
