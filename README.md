@@ -23,6 +23,11 @@ LLM-compiled knowledge bases for any AI agent. Capture rough Ideas, research and
 
 ## Changelog
 
+**v1.0.5** — **Fork: fewer false broken links.** Lint no longer reports
+example links inside fenced or inline code, and accepts percent-encoded link
+targets such as `My%20Note.md` when the decoded file exists (articles and
+directory indexes), so `--fix` no longer regenerates an index over them.
+
 **v1.0.4** — **Fork: raw archive folders.** Lint treats `raw/_<name>/`
 folders (e.g. `raw/_duplicates/`) as owner-managed archives: their files are
 never moved back by `--fix`, never reported as unknown or uncompiled, and
