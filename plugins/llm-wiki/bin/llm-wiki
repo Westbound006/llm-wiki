@@ -1267,7 +1267,12 @@ def output_project_why_files(directory: Path) -> list[Path]:
 
 
 def index_links_to(text: str, expected: str) -> bool:
-    return expected in {link.split("#", 1)[0].replace("\\", "/") for link in extract_markdown_links(text)}
+    targets: set[str] = set()
+    for link in extract_markdown_links(text):
+        target = link.split("#", 1)[0].replace("\\", "/")
+        targets.add(target)
+        targets.add(urllib.parse.unquote(target))
+    return expected in targets
 
 
 def index_frontmatter(ctx: LintContext, path: Path) -> dict[str, Any]:
@@ -1506,14 +1511,30 @@ def is_local_markdown_link(link: str) -> bool:
     return target.endswith(".md")
 
 
-def resolve_link_target(base_dir: Path, link: str) -> Path:
-    target = link.split("#", 1)[0]
+def _resolve_link_path(base_dir: Path, target: str) -> Path:
     windows_target = windows_absolute_path(target)
     if windows_target is not None:
         return windows_target
     if target.startswith("/"):
         return Path(target)
     return (base_dir / target).resolve()
+
+
+def resolve_link_target(base_dir: Path, link: str) -> Path:
+    """Resolve a Markdown link target, accepting percent-encoded paths.
+
+    Markdown renderers (Obsidian included) decode ``%20``-style escapes, so a
+    link written as ``My%20Note.md`` points at ``My Note.md``. The literal
+    spelling wins when that file exists, so names that really contain ``%``
+    still resolve.
+    """
+    target = link.split("#", 1)[0]
+    literal = _resolve_link_path(base_dir, target)
+    decoded_target = urllib.parse.unquote(target)
+    if decoded_target == target or literal.exists():
+        return literal
+    decoded = _resolve_link_path(base_dir, decoded_target)
+    return decoded if decoded.exists() else literal
 
 
 def check_links(ctx: LintContext) -> None:
@@ -1524,7 +1545,8 @@ def check_links(ctx: LintContext) -> None:
             continue
         if rel.parts[0] not in {"wiki", "inventory"}:
             continue
-        full_text = doc.path.read_text(encoding="utf-8")
+        # Links shown as examples inside fenced or inline code are not links.
+        full_text = strip_markdown_code(doc.path.read_text(encoding="utf-8"))
         for link in extract_markdown_links(full_text):
             if not is_local_markdown_link(link):
                 continue

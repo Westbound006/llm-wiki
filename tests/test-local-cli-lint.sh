@@ -822,6 +822,38 @@ else
 $raw_archive_fix"
 fi
 
+link_forms="$tmpdir/link-forms"
+mkdir "$link_forms"
+cp -R "$GOLDEN/." "$link_forms/"
+cat >> "$link_forms/wiki/concepts/sample-concept.md" <<'EOF'
+
+Example syntax, not a citation: `[Display Text](path/to/inline-example.md)`.
+
+```markdown
+[Display Name](../category/fenced-example.md)
+```
+
+The same source with an encoded space: [Title Cased Source](../../raw/articles/2026-01-03-Title%20Cased%20Source.md).
+
+A real dead link stays reported: [Gone](../references/really-missing.md).
+EOF
+sed -i.bak 's|(<2026-01-03-Title Cased Source.md>)|(2026-01-03-Title%20Cased%20Source.md)|' \
+  "$link_forms/raw/articles/_index.md"
+rm -f "$link_forms/raw/articles/_index.md.bak"
+set +e
+link_forms_report="$("$CLI" lint "$link_forms" 2>&1)"
+set -e
+if grep -q '2026-01-03-Title%20Cased%20Source.md' "$link_forms/raw/articles/_index.md" \
+  && ! grep -q "inline-example.md" <<<"$link_forms_report" \
+  && ! grep -q "fenced-example.md" <<<"$link_forms_report" \
+  && ! grep -q "missing file: .*Title%20Cased" <<<"$link_forms_report" \
+  && ! grep -q "entry is missing from directory index" <<<"$link_forms_report" \
+  && grep -q "Markdown link points to missing file: ../references/really-missing.md" <<<"$link_forms_report"; then
+  log_pass "link checks skip code examples and decode percent-encoded targets"
+else
+  log_fail "link checks skip code examples and decode percent-encoded targets" "$link_forms_report"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"
