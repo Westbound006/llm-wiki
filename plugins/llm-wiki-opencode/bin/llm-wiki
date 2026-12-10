@@ -28,7 +28,7 @@ from typing import Any
 
 
 RAW_TYPES = {"articles", "papers", "repos", "notes", "data"}
-LLM_WIKI_VERSION = "1.0.5"
+LLM_WIKI_VERSION = "1.0.6"
 ARTICLE_CATEGORIES = {"concept", "topic", "reference"}
 ARTICLE_DIRS = {
     "concept": "concepts",
@@ -1769,6 +1769,14 @@ def resolve_source_ref(ctx: LintContext, owner: Path, ref: str, wiki_source: boo
     ref = strip_matching_quotes(ref.strip())
     if ref.startswith(("http://", "https://")):
         return None if wiki_source else Path(ref)
+    if windows_absolute_path(ref) is None and ref.lower().startswith("file:"):
+        # file:// URIs name an exact local file (often in another topic wiki).
+        # Resolve them directly; a missing target must not fall back to a
+        # fuzzy slug match, which could credit an unrelated raw file.
+        file_path = raw_source_path_candidate(ctx, owner, ref)
+        if file_path is not None and file_path.exists() and file_path.is_file():
+            return file_path.resolve()
+        return None
     candidates: list[Path] = []
     windows_ref = windows_absolute_path(ref)
     ref_path = windows_ref or Path(ref)
