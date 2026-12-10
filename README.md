@@ -23,6 +23,12 @@ LLM-compiled knowledge bases for any AI agent. Capture rough Ideas, research and
 
 ## Changelog
 
+**v1.0.6** — **Fork: cross-wiki sources.** A compiled article's `sources:`
+entry written as a `file://` URI (for example a note in another topic wiki)
+now resolves to that exact file. A missing `file://` target is reported as
+unresolved instead of falling back to a fuzzy filename match, which could
+credit an unrelated raw file in the current wiki.
+
 **v1.0.5** — **Fork: fewer false broken links.** Lint no longer reports
 example links inside fenced or inline code, and accepts percent-encoded link
 targets such as `My%20Note.md` when the decoded file exists (articles and

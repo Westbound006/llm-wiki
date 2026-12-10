@@ -863,6 +863,39 @@ else
   log_fail "link checks skip code examples and decode percent-encoded targets" "$link_forms_report"
 fi
 
+file_sources="$tmpdir/file-sources"
+other_wiki="$tmpdir/other-topic"
+mkdir "$file_sources"
+mkdir -p "$other_wiki/raw/notes"
+cp -R "$GOLDEN/." "$file_sources/"
+printf '# Shared prompt\n' > "$other_wiki/raw/notes/2026-09-03-shared-writing-prompt.md"
+# A same-slug decoy inside this wiki: a missing file:// target must not fall back to it.
+cp "$file_sources/raw/articles/2026-01-01-sample-article.md" \
+  "$file_sources/raw/articles/2026-09-03-gone-writing-prompt.md"
+python3 - "$file_sources/wiki/concepts/sample-concept.md" "$other_wiki" <<'PY'
+import sys
+path, other = sys.argv[1], sys.argv[2]
+text = open(path, encoding="utf-8").read()
+text = text.replace(
+    "sources:\n",
+    "sources:\n"
+    f"  - file://{other}/raw/notes/2026-09-03-shared-writing-prompt.md\n"
+    f"  - file://{other}/raw/notes/2026-09-03-gone-writing-prompt.md\n",
+    1,
+)
+open(path, "w", encoding="utf-8").write(text)
+PY
+set +e
+file_sources_report="$("$CLI" lint "$file_sources" 2>&1)"
+set -e
+if ! grep -q "shared-writing-prompt" <<<"$file_sources_report" \
+  && grep -q "Source reference does not resolve: file://.*gone-writing-prompt.md" <<<"$file_sources_report" \
+  && ! grep -q "ambiguous.*writing-prompt" <<<"$file_sources_report"; then
+  log_pass "file:// sources resolve to their exact target without slug fallback"
+else
+  log_fail "file:// sources resolve to their exact target without slug fallback" "$file_sources_report"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"
@@ -905,9 +938,9 @@ engine_json="$("$CLI" lint "$engine_wiki" --json 2>&1)"
 engine_json_rc=$?
 set -e
 if [ "$engine_text_rc" -eq 0 ] \
-  && grep -q '^Engine: 1.0.5' <<<"$engine_text" \
+  && grep -q '^Engine: 1.0.6' <<<"$engine_text" \
   && [ "$engine_json_rc" -eq 0 ] \
-  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.5"; assert "commit" in data["engine"]' <<<"$engine_json"; then
+  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.6"; assert "commit" in data["engine"]' <<<"$engine_json"; then
   log_pass "lint text and JSON reports identify the checker engine"
 else
   log_fail "lint text and JSON reports identify the checker engine" "$engine_text $engine_json"
