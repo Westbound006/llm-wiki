@@ -318,13 +318,19 @@ def parse_frontmatter_block(text: str) -> dict[str, Any]:
             # column 0 ("tags:\n- a"). Only attach them to a key whose
             # value was left empty, so stray dashes never clobber scalars.
             current_value = data.get(current_key)
-            if isinstance(current_value, list):
+            if isinstance(current_value, list) and item:
                 current_value.append(parse_scalar(item))
             continue
         if raw_line[:1] in {" ", "\t"}:
             # Indented non-list line (nested mapping or folded scalar):
             # later dash lines belong to that nested value, not current_key.
-            if item is None and re.match(r"^[ \t]+[^\s:#][^:]*:", raw_line):
+            # A continuation line inside a list of mappings keeps the list open.
+            if (
+                item is None
+                and current_key
+                and not data.get(current_key)
+                and re.match(r"^[ \t]+[^\s:#][^:]*:", raw_line)
+            ):
                 current_key = None
             continue
         if ":" not in raw_line:

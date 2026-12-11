@@ -925,6 +925,29 @@ else
   log_fail "frontmatter lists are read at any YAML indent while empty lists stay flagged" "$col0_report"
 fi
 
+col0_parser_report="$(python3 - "$CLI" <<'PY'
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("llm_wiki_cli", sys.argv[1])
+spec = importlib.util.spec_from_loader("llm_wiki_cli", loader)
+mod = importlib.util.module_from_spec(spec)
+sys.modules["llm_wiki_cli"] = mod
+loader.exec_module(mod)
+parse = mod.parse_frontmatter_block
+assert parse("tags:\n-\n- a")["tags"] == ["a"]
+assert parse("tags:\n-\n")["tags"] == []
+assert parse("items:\n  - name: x\n    v: 1\n  - name: y")["items"] == ["name: x", "name: y"]
+assert parse("summary: |\n  - a\ntags:\n- z") == {"summary": "|", "tags": ["z"]}
+fixed = mod.set_frontmatter_list("title: X\ntags:\n- a\n    - b\nsummary: s", "tags", ["c"])
+assert fixed == "title: X\ntags:\n  - c\nsummary: s", fixed
+print("ok")
+PY
+)"
+if [ "$col0_parser_report" = "ok" ]; then
+  log_pass "frontmatter list parsing ignores bare dashes and --fix leaves no orphan items"
+else
+  log_fail "frontmatter list parsing ignores bare dashes and --fix leaves no orphan items" "$col0_parser_report"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"
