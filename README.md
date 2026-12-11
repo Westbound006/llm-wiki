@@ -23,6 +23,12 @@ LLM-compiled knowledge bases for any AI agent. Capture rough Ideas, research and
 
 ## Changelog
 
+**v1.0.7** — **Fork: tag lists read at any indent.** Frontmatter lists
+written with the dash at the start of the line (`tags:` then `- a`), or with
+deeper indentation, are now read as lists. Previously only two-space items
+counted, so valid tags were reported as missing. `--fix` also no longer
+leaves orphaned list lines behind when it rewrites a field.
+
 **v1.0.6** — **Fork: cross-wiki sources.** A compiled article's `sources:`
 entry written as a `file://` URI (for example a note in another topic wiki)
 now resolves to that exact file. A missing `file://` target is reported as
