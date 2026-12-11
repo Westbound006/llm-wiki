@@ -28,7 +28,7 @@ from typing import Any
 
 
 RAW_TYPES = {"articles", "papers", "repos", "notes", "data"}
-LLM_WIKI_VERSION = "1.0.7"
+LLM_WIKI_VERSION = "1.0.8"
 ARTICLE_CATEGORIES = {"concept", "topic", "reference"}
 ARTICLE_DIRS = {
     "concept": "concepts",

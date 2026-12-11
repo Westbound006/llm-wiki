@@ -23,6 +23,12 @@ LLM-compiled knowledge bases for any AI agent. Capture rough Ideas, research and
 
 ## Changelog
 
+**v1.0.8** — **Fork: helper folders no longer flagged.** Lint now accepts
+the `.wiki-transactions/` and `.wiki-provenance/` folders that the bundled
+transaction and provenance helpers create at a wiki or hub root, instead of
+reporting them as unexpected directories. Other unknown folders are still
+reported.
+
 **v1.0.7** — **Fork: tag lists read at any indent.** Frontmatter lists
 written with the dash at the start of the line (`tags:` then `- a`), or with
 deeper indentation, are now read as lists. Previously only two-space items
