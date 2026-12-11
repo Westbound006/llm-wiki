@@ -896,6 +896,35 @@ else
   log_fail "file:// sources resolve to their exact target without slug fallback" "$file_sources_report"
 fi
 
+col0_lists="$tmpdir/col0-lists"
+mkdir "$col0_lists"
+cp -R "$GOLDEN/." "$col0_lists/"
+python3 - "$col0_lists" <<'PY'
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+article = root / "raw/articles/2026-01-01-sample-article.md"
+text = article.read_text(encoding="utf-8")
+article.write_text(text.replace("tags: [testing, patterns]\n", "tags:\n- testing\n- \"patterns\"\n", 1), encoding="utf-8")
+concept = root / "wiki/concepts/sample-concept.md"
+text = concept.read_text(encoding="utf-8")
+text = text.replace("  - raw/articles/2026-01-01-sample-article.md\n", "- raw/articles/2026-01-01-sample-article.md\n", 1)
+text = text.replace("tags: [testing, patterns, evals]\n", "tags:\n    - testing\n    - patterns\n", 1)
+concept.write_text(text, encoding="utf-8")
+second = root / "raw/articles/2026-01-02-second-article.md"
+lines = second.read_text(encoding="utf-8").splitlines(keepends=True)
+second.write_text("".join("tags:\n" if line.startswith("tags:") else line for line in lines), encoding="utf-8")
+PY
+set +e
+col0_report="$("$CLI" lint "$col0_lists" 2>&1)"
+set -e
+if ! grep -q 'tags.*(raw/articles/2026-01-01-sample-article.md)\|tags.*(wiki/concepts/sample-concept.md)' <<<"$col0_report" \
+  && grep -q 'empty: tags. (raw/articles/2026-01-02-second-article.md)' <<<"$col0_report"; then
+  log_pass "frontmatter lists are read at any YAML indent while empty lists stay flagged"
+else
+  log_fail "frontmatter lists are read at any YAML indent while empty lists stay flagged" "$col0_report"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"
