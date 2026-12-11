@@ -124,6 +124,10 @@ ROOT_ALLOWED = {
     ".session-events.jsonl",
     ".session-checkpoint.json",
     ".sessions",
+    # Bookkeeping written by the bundled llm-wiki-transaction and
+    # llm-wiki-provenance helpers; never content, never quarantined.
+    ".wiki-transactions",
+    ".wiki-provenance",
 }
 HUB_ALLOWED = {
     "wikis.json",
@@ -133,6 +137,8 @@ HUB_ALLOWED = {
     "topics",
     ".sessions",
     ".skills",
+    ".wiki-transactions",
+    ".wiki-provenance",
 }
 # When a wiki or hub root is itself a git repository root, these conventional
 # VCS/project files legitimately coexist with the wiki schema and must never

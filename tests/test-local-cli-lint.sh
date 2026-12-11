@@ -948,6 +948,22 @@ else
   log_fail "frontmatter list parsing ignores bare dashes and --fix leaves no orphan items" "$col0_parser_report"
 fi
 
+helper_dirs="$tmpdir/helper-dirs"
+mkdir "$helper_dirs"
+cp -R "$GOLDEN/." "$helper_dirs/"
+mkdir -p "$helper_dirs/.wiki-transactions" "$helper_dirs/.wiki-provenance" "$helper_dirs/.not-a-helper"
+printf '{}\n' > "$helper_dirs/.wiki-transactions/op.json"
+printf '{}\n' > "$helper_dirs/.wiki-provenance/sources.json"
+set +e
+helper_dirs_report="$("$CLI" lint "$helper_dirs" 2>&1)"
+set -e
+if ! grep -q '\.wiki-transactions\|\.wiki-provenance' <<<"$helper_dirs_report" \
+  && grep -q 'Unexpected file or directory at wiki root.*(\.not-a-helper)' <<<"$helper_dirs_report"; then
+  log_pass "lint accepts transaction and provenance helper folders at the wiki root"
+else
+  log_fail "lint accepts transaction and provenance helper folders at the wiki root" "$helper_dirs_report"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"
