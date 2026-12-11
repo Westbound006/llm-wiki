@@ -28,7 +28,7 @@ from typing import Any
 
 
 RAW_TYPES = {"articles", "papers", "repos", "notes", "data"}
-LLM_WIKI_VERSION = "1.0.6"
+LLM_WIKI_VERSION = "1.0.7"
 ARTICLE_CATEGORIES = {"concept", "topic", "reference"}
 ARTICLE_DIRS = {
     "concept": "concepts",
@@ -298,20 +298,42 @@ def split_inline_list(value: str) -> list[str]:
     return parts
 
 
+def frontmatter_list_item(line: str) -> str | None:
+    """Return the value of a YAML block-sequence line at any indent, else None."""
+    match = re.match(r"^[ \t]*-(?:[ \t]+(.*)|[ \t]*)$", line)
+    if not match:
+        return None
+    return (match.group(1) or "").rstrip()
+
+
 def parse_frontmatter_block(text: str) -> dict[str, Any]:
     data: dict[str, Any] = {}
     current_key: str | None = None
     for raw_line in text.splitlines():
         if not raw_line.strip() or raw_line.lstrip().startswith("#"):
             continue
-        if raw_line.startswith("  - ") and current_key:
-            current_value = data.setdefault(current_key, [])
-            if not isinstance(current_value, list):
-                current_value = []
-                data[current_key] = current_value
-            current_value.append(parse_scalar(raw_line[4:]))
+        item = frontmatter_list_item(raw_line)
+        if item is not None and current_key:
+            # YAML allows block-sequence items at any indent, including
+            # column 0 ("tags:\n- a"). Only attach them to a key whose
+            # value was left empty, so stray dashes never clobber scalars.
+            current_value = data.get(current_key)
+            if isinstance(current_value, list) and item:
+                current_value.append(parse_scalar(item))
             continue
-        if raw_line.startswith(" ") or ":" not in raw_line:
+        if raw_line[:1] in {" ", "\t"}:
+            # Indented non-list line (nested mapping or folded scalar):
+            # later dash lines belong to that nested value, not current_key.
+            # A continuation line inside a list of mappings keeps the list open.
+            if (
+                item is None
+                and current_key
+                and not data.get(current_key)
+                and re.match(r"^[ \t]+[^\s:#][^:]*:", raw_line)
+            ):
+                current_key = None
+            continue
+        if ":" not in raw_line:
             continue
         key, value = raw_line.split(":", 1)
         key = key.strip()
@@ -349,7 +371,7 @@ def frontmatter_has_value(frontmatter: str, field: str) -> bool:
         return True
     return bool(
         re.search(
-            rf"(?ms)^{re.escape(field)}\s*:\s*\n(?:  - .+\n?)+",
+            rf"(?ms)^{re.escape(field)}\s*:\s*\n(?:[ \t]*- .+\n?)+",
             frontmatter,
         )
     )
@@ -385,7 +407,7 @@ def set_frontmatter_list(frontmatter: str, field: str, values: list[str]) -> str
             output.append(f"{field}:")
             output.extend(f"  - {value}" for value in values)
             index += 1
-            while index < len(lines) and lines[index].startswith("  - "):
+            while index < len(lines) and frontmatter_list_item(lines[index]) is not None:
                 index += 1
             replaced = True
             continue
@@ -408,7 +430,7 @@ def set_frontmatter_scalar(frontmatter: str, field: str, value: str) -> str:
         if re.match(rf"^{re.escape(field)}\s*:", line):
             output.append(f"{field}: {value}")
             index += 1
-            while index < len(lines) and lines[index].startswith("  - "):
+            while index < len(lines) and frontmatter_list_item(lines[index]) is not None:
                 index += 1
             replaced = True
             continue

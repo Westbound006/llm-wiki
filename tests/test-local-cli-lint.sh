@@ -896,6 +896,58 @@ else
   log_fail "file:// sources resolve to their exact target without slug fallback" "$file_sources_report"
 fi
 
+col0_lists="$tmpdir/col0-lists"
+mkdir "$col0_lists"
+cp -R "$GOLDEN/." "$col0_lists/"
+python3 - "$col0_lists" <<'PY'
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+article = root / "raw/articles/2026-01-01-sample-article.md"
+text = article.read_text(encoding="utf-8")
+article.write_text(text.replace("tags: [testing, patterns]\n", "tags:\n- testing\n- \"patterns\"\n", 1), encoding="utf-8")
+concept = root / "wiki/concepts/sample-concept.md"
+text = concept.read_text(encoding="utf-8")
+text = text.replace("  - raw/articles/2026-01-01-sample-article.md\n", "- raw/articles/2026-01-01-sample-article.md\n", 1)
+text = text.replace("tags: [testing, patterns, evals]\n", "tags:\n    - testing\n    - patterns\n", 1)
+concept.write_text(text, encoding="utf-8")
+second = root / "raw/articles/2026-01-02-second-article.md"
+lines = second.read_text(encoding="utf-8").splitlines(keepends=True)
+second.write_text("".join("tags:\n" if line.startswith("tags:") else line for line in lines), encoding="utf-8")
+PY
+set +e
+col0_report="$("$CLI" lint "$col0_lists" 2>&1)"
+set -e
+if ! grep -q 'tags.*(raw/articles/2026-01-01-sample-article.md)\|tags.*(wiki/concepts/sample-concept.md)' <<<"$col0_report" \
+  && grep -q 'empty: tags. (raw/articles/2026-01-02-second-article.md)' <<<"$col0_report"; then
+  log_pass "frontmatter lists are read at any YAML indent while empty lists stay flagged"
+else
+  log_fail "frontmatter lists are read at any YAML indent while empty lists stay flagged" "$col0_report"
+fi
+
+col0_parser_report="$(python3 - "$CLI" <<'PY'
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("llm_wiki_cli", sys.argv[1])
+spec = importlib.util.spec_from_loader("llm_wiki_cli", loader)
+mod = importlib.util.module_from_spec(spec)
+sys.modules["llm_wiki_cli"] = mod
+loader.exec_module(mod)
+parse = mod.parse_frontmatter_block
+assert parse("tags:\n-\n- a")["tags"] == ["a"]
+assert parse("tags:\n-\n")["tags"] == []
+assert parse("items:\n  - name: x\n    v: 1\n  - name: y")["items"] == ["name: x", "name: y"]
+assert parse("summary: |\n  - a\ntags:\n- z") == {"summary": "|", "tags": ["z"]}
+fixed = mod.set_frontmatter_list("title: X\ntags:\n- a\n    - b\nsummary: s", "tags", ["c"])
+assert fixed == "title: X\ntags:\n  - c\nsummary: s", fixed
+print("ok")
+PY
+)"
+if [ "$col0_parser_report" = "ok" ]; then
+  log_pass "frontmatter list parsing ignores bare dashes and --fix leaves no orphan items"
+else
+  log_fail "frontmatter list parsing ignores bare dashes and --fix leaves no orphan items" "$col0_parser_report"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"
@@ -938,9 +990,9 @@ engine_json="$("$CLI" lint "$engine_wiki" --json 2>&1)"
 engine_json_rc=$?
 set -e
 if [ "$engine_text_rc" -eq 0 ] \
-  && grep -q '^Engine: 1.0.6' <<<"$engine_text" \
+  && grep -q '^Engine: 1.0.7' <<<"$engine_text" \
   && [ "$engine_json_rc" -eq 0 ] \
-  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.6"; assert "commit" in data["engine"]' <<<"$engine_json"; then
+  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.7"; assert "commit" in data["engine"]' <<<"$engine_json"; then
   log_pass "lint text and JSON reports identify the checker engine"
 else
   log_fail "lint text and JSON reports identify the checker engine" "$engine_text $engine_json"
