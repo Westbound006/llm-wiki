@@ -948,6 +948,22 @@ else
   log_fail "frontmatter list parsing ignores bare dashes and --fix leaves no orphan items" "$col0_parser_report"
 fi
 
+helper_dirs="$tmpdir/helper-dirs"
+mkdir "$helper_dirs"
+cp -R "$GOLDEN/." "$helper_dirs/"
+mkdir -p "$helper_dirs/.wiki-transactions" "$helper_dirs/.wiki-provenance" "$helper_dirs/.not-a-helper"
+printf '{}\n' > "$helper_dirs/.wiki-transactions/op.json"
+printf '{}\n' > "$helper_dirs/.wiki-provenance/sources.json"
+set +e
+helper_dirs_report="$("$CLI" lint "$helper_dirs" 2>&1)"
+set -e
+if ! grep -q '\.wiki-transactions\|\.wiki-provenance' <<<"$helper_dirs_report" \
+  && grep -q 'Unexpected file or directory at wiki root.*(\.not-a-helper)' <<<"$helper_dirs_report"; then
+  log_pass "lint accepts transaction and provenance helper folders at the wiki root"
+else
+  log_fail "lint accepts transaction and provenance helper folders at the wiki root" "$helper_dirs_report"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"
@@ -990,9 +1006,9 @@ engine_json="$("$CLI" lint "$engine_wiki" --json 2>&1)"
 engine_json_rc=$?
 set -e
 if [ "$engine_text_rc" -eq 0 ] \
-  && grep -q '^Engine: 1.0.7' <<<"$engine_text" \
+  && grep -q '^Engine: 1.0.8' <<<"$engine_text" \
   && [ "$engine_json_rc" -eq 0 ] \
-  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.7"; assert "commit" in data["engine"]' <<<"$engine_json"; then
+  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.8"; assert "commit" in data["engine"]' <<<"$engine_json"; then
   log_pass "lint text and JSON reports identify the checker engine"
 else
   log_fail "lint text and JSON reports identify the checker engine" "$engine_text $engine_json"
