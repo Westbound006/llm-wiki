@@ -992,6 +992,24 @@ else
   log_fail "list-valued enum frontmatter is reported as invalid instead of crashing lint" "$list_values_report"
 fi
 
+os_junk="$tmpdir/os-junk"
+mkdir "$os_junk"
+cp -R "$GOLDEN/." "$os_junk/"
+mkdir -p "$os_junk/.wiki-index" "$os_junk/.not-a-cache"
+printf '{}\n' > "$os_junk/.wiki-index/bm25.json"
+for junk in .DS_Store raw/.DS_Store raw/articles/.DS_Store wiki/.DS_Store wiki/concepts/.DS_Store; do
+  printf 'x' > "$os_junk/$junk"
+done
+set +e
+os_junk_report="$("$CLI" lint "$os_junk" 2>&1)"
+set -e
+if ! grep -q '\.DS_Store\|\.wiki-index' <<<"$os_junk_report" \
+  && grep -q 'Unexpected file or directory at wiki root.*(\.not-a-cache)' <<<"$os_junk_report"; then
+  log_pass "lint ignores .DS_Store files and the .wiki-index cache"
+else
+  log_fail "lint ignores .DS_Store files and the .wiki-index cache" "$os_junk_report"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"
@@ -1034,9 +1052,9 @@ engine_json="$("$CLI" lint "$engine_wiki" --json 2>&1)"
 engine_json_rc=$?
 set -e
 if [ "$engine_text_rc" -eq 0 ] \
-  && grep -q '^Engine: 1.0.9' <<<"$engine_text" \
+  && grep -q '^Engine: 1.0.10' <<<"$engine_text" \
   && [ "$engine_json_rc" -eq 0 ] \
-  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.9"; assert "commit" in data["engine"]' <<<"$engine_json"; then
+  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.10"; assert "commit" in data["engine"]' <<<"$engine_json"; then
   log_pass "lint text and JSON reports identify the checker engine"
 else
   log_fail "lint text and JSON reports identify the checker engine" "$engine_text $engine_json"
