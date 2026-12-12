@@ -952,7 +952,7 @@ def canonical_path_for(root: Path, doc: Document) -> Path | None:
         return doc.path  # archived on purpose; never move it back
     if parts[0] == "raw":
         source_type = fm.get("type")
-        if source_type in RAW_TYPES:
+        if isinstance(source_type, str) and source_type in RAW_TYPES:
             if len(parts) >= 3 and parts[1] == source_type:
                 return doc.path
             return root / "raw" / str(source_type) / doc.path.name
@@ -960,7 +960,7 @@ def canonical_path_for(root: Path, doc: Document) -> Path | None:
         if fm.get("type") == "thesis":
             return root / "wiki" / "theses" / doc.path.name
         category = fm.get("category")
-        if category in ARTICLE_DIRS:
+        if isinstance(category, str) and category in ARTICLE_DIRS:
             return root / "wiki" / ARTICLE_DIRS[str(category)] / doc.path.name
     if parts[0] == "inventory" and len(parts) >= 2 and parts[1] != "views":
         kind = fm.get("kind")
@@ -2188,7 +2188,7 @@ def check_freshness(ctx: LintContext) -> None:
         if volatility is None:
             ctx.issue("info", "Compiled article has no volatility field.", doc.path)
             continue
-        if volatility not in thresholds:
+        if not isinstance(volatility, str) or volatility not in thresholds:
             continue
         verified = doc.frontmatter.get("verified")
         verified_date = parse_date(str(verified)) if verified else None
