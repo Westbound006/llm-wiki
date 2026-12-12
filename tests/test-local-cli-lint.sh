@@ -992,6 +992,24 @@ else
   log_fail "list-valued enum frontmatter is reported as invalid instead of crashing lint" "$list_values_report"
 fi
 
+os_junk="$tmpdir/os-junk"
+mkdir "$os_junk"
+cp -R "$GOLDEN/." "$os_junk/"
+mkdir -p "$os_junk/.wiki-index" "$os_junk/.not-a-cache"
+printf '{}\n' > "$os_junk/.wiki-index/bm25.json"
+for junk in .DS_Store raw/.DS_Store raw/articles/.DS_Store wiki/.DS_Store wiki/concepts/.DS_Store; do
+  printf 'x' > "$os_junk/$junk"
+done
+set +e
+os_junk_report="$("$CLI" lint "$os_junk" 2>&1)"
+set -e
+if ! grep -q '\.DS_Store\|\.wiki-index' <<<"$os_junk_report" \
+  && grep -q 'Unexpected file or directory at wiki root.*(\.not-a-cache)' <<<"$os_junk_report"; then
+  log_pass "lint ignores .DS_Store files and the .wiki-index cache"
+else
+  log_fail "lint ignores .DS_Store files and the .wiki-index cache" "$os_junk_report"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"
