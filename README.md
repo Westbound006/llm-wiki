@@ -23,6 +23,11 @@ LLM-compiled knowledge bases for any AI agent. Capture rough Ideas, research and
 
 ## Changelog
 
+**v1.0.9** — **Fork: no crash on list-valued fields.** Lint no longer
+crashes when an article's `category:`, a raw source's `type:` or an article's
+`volatility:` holds a list instead of a single value. It now completes and
+reports those values as invalid, instead of stopping with no report.
+
 **v1.0.8** — **Fork: helper folders no longer flagged.** Lint now accepts
 the `.wiki-transactions/` and `.wiki-provenance/` folders that the bundled
 transaction and provenance helpers create at a wiki or hub root, instead of

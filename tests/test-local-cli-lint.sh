@@ -964,6 +964,34 @@ else
   log_fail "lint accepts transaction and provenance helper folders at the wiki root" "$helper_dirs_report"
 fi
 
+list_values="$tmpdir/list-values"
+mkdir "$list_values"
+cp -R "$GOLDEN/." "$list_values/"
+python3 - "$list_values" <<'PY'
+import re, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+concept = root / "wiki/concepts/sample-concept.md"
+concept.write_text(concept.read_text(encoding="utf-8").replace("category: concept", "category: [concept, profile]", 1), encoding="utf-8")
+article = root / "raw/articles/2026-01-01-sample-article.md"
+article.write_text(article.read_text(encoding="utf-8").replace("type: articles", "type: [articles, notes]", 1), encoding="utf-8")
+ref = root / "wiki/references/sample-reference.md"
+text = ref.read_text(encoding="utf-8")
+text = re.sub(r"(?m)^volatility:.*$", "volatility:\n  - warm", text, count=1)
+ref.write_text(text, encoding="utf-8")
+PY
+set +e
+list_values_report="$("$CLI" lint "$list_values" 2>&1)"
+set -e
+if ! grep -q 'Traceback' <<<"$list_values_report" \
+  && grep -q "Invalid category: \['concept', 'profile'\]" <<<"$list_values_report" \
+  && grep -q "Invalid type: \['articles', 'notes'\]" <<<"$list_values_report" \
+  && grep -q "Invalid volatility: \['warm'\]" <<<"$list_values_report"; then
+  log_pass "list-valued enum frontmatter is reported as invalid instead of crashing lint"
+else
+  log_fail "list-valued enum frontmatter is reported as invalid instead of crashing lint" "$list_values_report"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"
@@ -1006,9 +1034,9 @@ engine_json="$("$CLI" lint "$engine_wiki" --json 2>&1)"
 engine_json_rc=$?
 set -e
 if [ "$engine_text_rc" -eq 0 ] \
-  && grep -q '^Engine: 1.0.8' <<<"$engine_text" \
+  && grep -q '^Engine: 1.0.9' <<<"$engine_text" \
   && [ "$engine_json_rc" -eq 0 ] \
-  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.8"; assert "commit" in data["engine"]' <<<"$engine_json"; then
+  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.9"; assert "commit" in data["engine"]' <<<"$engine_json"; then
   log_pass "lint text and JSON reports identify the checker engine"
 else
   log_fail "lint text and JSON reports identify the checker engine" "$engine_text $engine_json"
