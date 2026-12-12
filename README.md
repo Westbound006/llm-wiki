@@ -23,6 +23,12 @@ LLM-compiled knowledge bases for any AI agent. Capture rough Ideas, research and
 
 ## Changelog
 
+**v1.0.10** — **Fork: quieter lint on macOS.** Lint no longer reports the
+`.DS_Store` files that macOS Finder creates in every folder (and `--fix` no
+longer quarantines them), and it accepts the `.wiki-index/` search cache that
+the bundled query helper writes at a wiki root. Other unknown files and
+folders are still reported.
+
 **v1.0.9** — **Fork: no crash on list-valued fields.** Lint no longer
 crashes when an article's `category:`, a raw source's `type:` or an article's
 `volatility:` holds a list instead of a single value. It now completes and
