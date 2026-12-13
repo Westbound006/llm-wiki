@@ -1032,6 +1032,25 @@ else
   log_fail "lint accepts owner folders, wiki assets and raw evidence attachments" "$owner_conv_report"
 fi
 
+wiki_data="$tmpdir/wiki-data"
+mkdir "$wiki_data"
+cp -R "$GOLDEN/." "$wiki_data/"
+printf 'id,name\n1,a\n' > "$wiki_data/wiki/references/master-dna-cluster-database.csv"
+printf '{}\n' > "$wiki_data/wiki/theses/table.json"
+printf 'x' > "$wiki_data/wiki/references/old-page.md.bak"
+set +e
+wiki_data_report="$("$CLI" lint "$wiki_data" 2>&1)"
+wiki_data_fix="$("$CLI" lint "$wiki_data" --fix 2>&1)"
+set -e
+if ! grep -q 'master-dna-cluster-database\.csv\|table\.json' <<<"$wiki_data_report" \
+  && grep -q 'old-page\.md\.bak' <<<"$wiki_data_report" \
+  && [ -f "$wiki_data/wiki/references/master-dna-cluster-database.csv" ] \
+  && [ -f "$wiki_data/wiki/theses/table.json" ]; then
+  log_pass "lint accepts data tables beside compiled articles and --fix never moves them"
+else
+  log_fail "lint accepts data tables beside compiled articles and --fix never moves them" "$wiki_data_report $wiki_data_fix"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"

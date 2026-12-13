@@ -171,6 +171,9 @@ RAW_ALLOWED = {"_index.md", "articles", "papers", "repos", "notes", "data"}
 WIKI_ALLOWED = {"_index.md", "concepts", "topics", "references", "theses", "assets"}
 # Original evidence kept beside its markdown transcript in raw/<type>/
 # (screenshots, exports, scans). Reported as unexpected before; never moved.
+# Data tables that compiled articles cite and analyse (e.g. a cluster
+# database CSV beside the thesis that uses it). Never moved by --fix.
+WIKI_DATA_SUFFIXES = {".csv", ".tsv", ".json", ".xlsx", ".xls"}
 RAW_ATTACHMENT_SUFFIXES = {
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".tif", ".tiff",
     ".pdf", ".csv", ".tsv", ".xlsx", ".xls", ".docx", ".txt", ".json",
@@ -1120,6 +1123,12 @@ def check_unknown_files(ctx: LintContext) -> None:
                 continue
             for child in sorted(path.iterdir()):
                 if child.name == "_index.md":
+                    continue
+                if (
+                    base.name == "wiki"
+                    and child.is_file()
+                    and child.suffix.lower() in WIKI_DATA_SUFFIXES
+                ):
                     continue
                 if not child.is_file() or child.suffix != ".md":
                     handle_unknown(ctx, child, f"Unexpected file in {ctx.rel(path)}/.")
