@@ -141,6 +141,8 @@ HUB_ALLOWED = {
     "_index.md",
     "README.md",
     "log.md",
+    # Optional owner routing rules read by ingest before choosing a topic wiki.
+    "routing.md",
     "topics",
     ".sessions",
     ".skills",

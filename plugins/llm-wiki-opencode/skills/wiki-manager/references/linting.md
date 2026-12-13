@@ -262,7 +262,7 @@ Any file that is not in the canonical allowlist for its location is either a use
 
 | Location | Allowed items |
 |----------|--------------|
-| HUB | `wikis.json`, `_index.md`, `README.md`, `log.md`, `topics/`, optional `.sessions/`, optional `.skills/`, helper bookkeeping `.wiki-transactions/`, `.wiki-provenance/`, `.wiki-index/` |
+| HUB | `wikis.json`, `_index.md`, `README.md`, `log.md`, optional `routing.md` (owner routing rules for ingest), `topics/`, optional `.sessions/`, optional `.skills/`, helper bookkeeping `.wiki-transactions/`, `.wiki-provenance/`, `.wiki-index/` |
 | `HUB/.skills/` | `_index.md`, `registry.json`, and lowercase specialist package directories |
 | `HUB/.skills/<name>/` | `SKILL.md` and optional `references/` containing Markdown only |
 | `HUB/topics/` | active topic directories plus `.archive/` |

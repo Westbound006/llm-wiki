@@ -1263,6 +1263,11 @@ expect_success \
   "hub lint allows operational .sessions layer" \
   "$CLI" lint "$hub_scope"
 
+printf '# Routing rules\n' > "$hub_scope/routing.md"
+expect_success \
+  "hub lint allows the optional routing.md rules file" \
+  "$CLI" lint "$hub_scope"
+
 registry_portability="$tmpdir/registry-portability"
 external_registry_wiki="$tmpdir/external-registry-wiki"
 missing_registry_wiki="$tmpdir/missing-registry-wiki"
