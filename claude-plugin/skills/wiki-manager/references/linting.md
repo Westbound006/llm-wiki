@@ -262,17 +262,17 @@ Any file that is not in the canonical allowlist for its location is either a use
 
 | Location | Allowed items |
 |----------|--------------|
-| HUB | `wikis.json`, `_index.md`, `README.md`, `log.md`, `topics/`, optional `.sessions/`, optional `.skills/` |
+| HUB | `wikis.json`, `_index.md`, `README.md`, `log.md`, `topics/`, optional `.sessions/`, optional `.skills/`, helper bookkeeping `.wiki-transactions/`, `.wiki-provenance/`, `.wiki-index/` |
 | `HUB/.skills/` | `_index.md`, `registry.json`, and lowercase specialist package directories |
 | `HUB/.skills/<name>/` | `SKILL.md` and optional `references/` containing Markdown only |
 | `HUB/topics/` | active topic directories plus `.archive/` |
 | `HUB/topics/.archive/` | archived topic directories |
-| Topic wiki root | `_index.md`, `README.md`, `config.md`, `schema.md`, `log.md`, `raw/`, `wiki/`, `inventory/`, `datasets/`, `output/`, `inbox/`, `.obsidian/`, `.librarian/`, `.audit/`, `.research-session.json`, `.thesis-session.json`, `.session-events.jsonl`, `.session-checkpoint.json` |
+| Topic wiki root | `_index.md`, `README.md`, `config.md`, `schema.md`, `log.md`, `raw/`, `wiki/`, `inventory/`, `datasets/`, `output/`, `inbox/`, `.obsidian/`, `.librarian/`, `.audit/`, `.research-session.json`, `.thesis-session.json`, `.session-events.jsonl`, `.session-checkpoint.json`, `.sessions/`, helper bookkeeping `.wiki-transactions/`, `.wiki-provenance/`, `.wiki-index/`, and the owner-convention folders `00_Meta/` and `templates/` (not schema-checked) |
 | `raw/` | `_index.md`, `articles/`, `papers/`, `repos/`, `notes/`, `data/`, plus owner-managed archive folders whose name starts with `_` (e.g. `_duplicates/`) |
-| `wiki/` | `_index.md`, `concepts/`, `topics/`, `references/`, `theses/` |
+| `wiki/` | `_index.md`, `concepts/`, `topics/`, `references/`, `theses/`, `assets/` (images and other media embedded by articles) |
 | `inventory/` | `_index.md`, `items/`, `ideas/`, `candidates/`, `entities/`, `corpora/`, `views/` |
 | `datasets/` | `_index.md` + dataset slug directories |
-| `raw/<type>/` and nested namespaces | `_index.md` + valid raw `*.md` files + further namespace directories, each with `_index.md` |
+| `raw/<type>/` and nested namespaces | `_index.md` + valid raw `*.md` files + further namespace directories, each with `_index.md`, plus original evidence attachments kept beside their transcripts (images, PDF, CSV/TSV, spreadsheets, DOCX, TXT, JSON, audio/video) |
 | `wiki/<category>/` | `_index.md` + `*.md` files with valid frontmatter |
 | `inventory/{items,ideas,candidates,entities,corpora}/` | `_index.md` + `*.md` files with valid inventory record frontmatter |
 | `inventory/views/` | `_index.md` + derived `*.md` view files with lightweight view frontmatter |
@@ -294,6 +294,7 @@ belong inside an ordinary nested `.wiki/`.
 - [ ] Walk `raw/`, `wiki/`, `inventory/`, `datasets/`, and the wiki root. For each entry, check against the allowlist for that location.
 - [ ] Flag unknown files and directories.
 - [ ] Skip `output/` — C8 and C9 own that subtree.
+- [ ] Ignore operating-system metadata files (`.DS_Store`) everywhere; they are never reported or quarantined.
 
 **Auto-fix**:
 
