@@ -23,6 +23,15 @@ LLM-compiled knowledge bases for any AI agent. Capture rough Ideas, research and
 
 ## Changelog
 
+**v1.0.13** — **Fork: ingest routing rules and scope guard.** An optional
+`HUB/routing.md` holds the owner's standing routing rules; `/wiki:ingest` reads
+it before every routing decision, so the rules no longer need repeating each
+session. When `--wiki <name>` is given, ingest now checks every item first:
+items that clearly belong to another topic wiki are listed once for a
+`move` / `here` / `leave` choice (per row) instead of being ingested into the
+wrong wiki. Moves are confirmed, never overwrite, and never touch
+`inbox/.processed/`. Lint allows `routing.md` at the hub root.
+
 **v1.0.12** — **Fork: data tables and accented filenames.** Lint now
 accepts data tables (`.csv`, `.tsv`, `.json`, `.xlsx`, `.xls`) kept beside the
 compiled articles that cite them in `wiki/<category>/`, and `--fix` never moves

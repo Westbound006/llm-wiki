@@ -29,7 +29,7 @@ from typing import Any
 
 
 RAW_TYPES = {"articles", "papers", "repos", "notes", "data"}
-LLM_WIKI_VERSION = "1.0.12"
+LLM_WIKI_VERSION = "1.0.13"
 ARTICLE_CATEGORIES = {"concept", "topic", "reference"}
 ARTICLE_DIRS = {
     "concept": "concepts",
@@ -141,6 +141,8 @@ HUB_ALLOWED = {
     "_index.md",
     "README.md",
     "log.md",
+    # Optional owner routing rules read by ingest before choosing a topic wiki.
+    "routing.md",
     "topics",
     ".sessions",
     ".skills",

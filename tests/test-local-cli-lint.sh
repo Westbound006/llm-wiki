@@ -1117,9 +1117,9 @@ engine_json="$("$CLI" lint "$engine_wiki" --json 2>&1)"
 engine_json_rc=$?
 set -e
 if [ "$engine_text_rc" -eq 0 ] \
-  && grep -q '^Engine: 1.0.12' <<<"$engine_text" \
+  && grep -q '^Engine: 1.0.13' <<<"$engine_text" \
   && [ "$engine_json_rc" -eq 0 ] \
-  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.12"; assert "commit" in data["engine"]' <<<"$engine_json"; then
+  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.13"; assert "commit" in data["engine"]' <<<"$engine_json"; then
   log_pass "lint text and JSON reports identify the checker engine"
 else
   log_fail "lint text and JSON reports identify the checker engine" "$engine_text $engine_json"
@@ -1261,6 +1261,11 @@ mkdir -p "$hub_scope/.sessions/state/codex"
 echo '{}' > "$hub_scope/.sessions/state/codex/example.json"
 expect_success \
   "hub lint allows operational .sessions layer" \
+  "$CLI" lint "$hub_scope"
+
+printf '# Routing rules\n' > "$hub_scope/routing.md"
+expect_success \
+  "hub lint allows the optional routing.md rules file" \
   "$CLI" lint "$hub_scope"
 
 registry_portability="$tmpdir/registry-portability"
