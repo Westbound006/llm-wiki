@@ -23,6 +23,20 @@ LLM-compiled knowledge bases for any AI agent. Capture rough Ideas, research and
 
 ## Changelog
 
+**v1.0.14** — **Fork: fail-safe ingest routing.** An optional
+`HUB/routing.md` holds the owner's routing rules and points to the files that
+define ownership; `/wiki:ingest` reads it before every routing decision. Setting
+`"routing": {"required": true}` in `wikis.json` makes it mandatory. A new
+deterministic `llm-wiki route-preflight` blocks ingest when the rules file or
+any file it references is missing, unreadable or empty, and reports
+byte-identical duplicates of each inbox item anywhere in the hub or batch
+(paths and hashes only; file names withheld for topics listed as `sensitive`).
+Any preflight failure is treated as blocked. Every routed ingest shows one review table (owned / shared /
+unclear / duplicate) before anything is written; unclear and duplicate items
+are never ingested, and misfiled items can be moved to their owning wiki's
+inbox with confirmation. Routing reads only the item, the rules and each wiki's
+`config.md`. Synthetic routing scenarios live in `tests/routing-scenarios/`.
+
 **v1.0.13** — **Fork: ingest routing rules and scope guard.** An optional
 `HUB/routing.md` holds the owner's standing routing rules; `/wiki:ingest` reads
 it before every routing decision, so the rules no longer need repeating each
