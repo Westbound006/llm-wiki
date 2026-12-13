@@ -247,7 +247,7 @@ A `raw/` or `wiki/` file's correct path is a pure function of its frontmatter. M
 **Checks**:
 
 - [ ] For every `.md` file under `raw/` and `wiki/` (excluding `_index.md` and `config.md`), compute the expected top-level type/category from frontmatter and compare it to the actual path. Raw sources may retain arbitrary nested namespaces below the matching type; wiki articles remain in their exact category directory.
-- [ ] Raw sources at the hub level (not inside a topic wiki) → misplaced. Hub must only contain `wikis.json`, `_index.md`, `log.md`, and `topics/`.
+- [ ] Raw sources at the hub level (not inside a topic wiki) → misplaced. Hub must only contain the items in the C12 HUB allowlist (`wikis.json`, `_index.md`, `log.md`, `topics/`, optional `routing.md`, and the optional operational folders).
 - [ ] Content directories (`raw/`, `wiki/`, `output/`, `inbox/`) at the hub level → misplaced. Move contents into a topic wiki or quarantine.
 - [ ] Files with missing or unreadable frontmatter → defer to C2 (frontmatter fix) before placement can be determined.
 - [ ] Out of scope: anything under `output/projects/`. Project-level placement is C8/C9.

@@ -160,11 +160,20 @@ wikis' `config.md` scopes) after reading it and BEFORE writing anything:
   unclear items in the final report.
 - **Clearly belongs to another topic wiki** → do not ingest it here. Collect
   these into one table: `| # | Title | Requested wiki | → Suggested wiki |
-  Reason |`. Ask once: `move` (move each item byte-for-byte into the suggested
-  wiki's `inbox/` and log the move in both wikis' `log.md`), `here` (ingest
-  them into `<name>` anyway), or `leave` (keep them in the inbox untouched).
-  Never move an item without that confirmation, and never move anything out
-  of `inbox/.processed/`.
+  Reason |`. Ask once, accepting either one answer for all rows or a choice
+  per row number:
+  - `move` — for an inbox file only: MOVE (not copy) it byte-for-byte into
+    the suggested wiki's `inbox/`, keeping its filename, and log the move in
+    both wikis' `log.md`. If a file with that name already exists there, stop
+    and ask instead of overwriting. Moving only stages the file; it is
+    ingested later from that wiki. For a URL or freeform-text item (nothing to
+    move), `move` means: ingest it into the suggested wiki instead of
+    `<name>`.
+  - `here` — ingest it into `<name>` anyway.
+  - `leave` — do nothing; an inbox file stays in `inbox/` untouched.
+  Items that were moved or left are never moved to `inbox/.processed/`; only
+  items actually ingested are. Never move an item without this confirmation,
+  and never move anything out of `inbox/.processed/`.
 
 Skip the scope guard only for `--local` or when `<name>` is the only active
 topic wiki.

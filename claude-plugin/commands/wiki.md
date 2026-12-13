@@ -23,7 +23,7 @@ Initialize a new wiki. Parse arguments:
 - `init <name> --local` → create local wiki at `.wiki/` in current project
 - `init` (no name) → ask: "What topic is this for?" Then create the topic wiki with their answer.
 
-**A topic name is always required.** There is no bare global wiki — HUB is only a hub (wikis.json + _index.md + log.md). All content lives in topic sub-wikis.
+**A topic name is always required.** There is no bare global wiki — HUB is only a hub (wikis.json + _index.md + log.md, plus an optional routing.md of routing rules). All content lives in topic sub-wikis.
 
 **Steps:**
 
