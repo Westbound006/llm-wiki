@@ -1032,6 +1032,49 @@ else
   log_fail "lint accepts owner folders, wiki assets and raw evidence attachments" "$owner_conv_report"
 fi
 
+wiki_data="$tmpdir/wiki-data"
+mkdir "$wiki_data"
+cp -R "$GOLDEN/." "$wiki_data/"
+printf 'id,name\n1,a\n' > "$wiki_data/wiki/references/master-dna-cluster-database.csv"
+printf '{}\n' > "$wiki_data/wiki/theses/table.json"
+printf 'x' > "$wiki_data/wiki/references/old-page.md.bak"
+set +e
+wiki_data_report="$("$CLI" lint "$wiki_data" 2>&1)"
+wiki_data_fix="$("$CLI" lint "$wiki_data" --fix 2>&1)"
+set -e
+if ! grep -q 'master-dna-cluster-database\.csv\|table\.json' <<<"$wiki_data_report" \
+  && grep -q 'old-page\.md\.bak' <<<"$wiki_data_report" \
+  && [ -f "$wiki_data/wiki/references/master-dna-cluster-database.csv" ] \
+  && [ -f "$wiki_data/wiki/theses/table.json" ]; then
+  log_pass "lint accepts data tables beside compiled articles and --fix never moves them"
+else
+  log_fail "lint accepts data tables beside compiled articles and --fix never moves them" "$wiki_data_report $wiki_data_fix"
+fi
+
+nfd_index="$tmpdir/nfd-index"
+mkdir "$nfd_index"
+cp -R "$GOLDEN/." "$nfd_index/"
+python3 - "$nfd_index" <<'PY'
+import sys, unicodedata
+from pathlib import Path
+root = Path(sys.argv[1])
+nfc = "2026-01-04-saint-léger-family.md"
+nfd = unicodedata.normalize("NFD", nfc)
+src = root / "raw/articles/2026-01-01-sample-article.md"
+(root / "raw/articles" / nfd).write_text(src.read_text(encoding="utf-8").replace("Sample Article Source", "Saint Leger Source"), encoding="utf-8")
+idx = root / "raw/articles/_index.md"
+text = idx.read_text(encoding="utf-8").rstrip("\n")
+idx.write_text(text + f"\n| [{nfc}]({nfc}) | Saint Leger family | testing | 2026-01-04 |\n", encoding="utf-8")
+PY
+set +e
+nfd_report="$("$CLI" lint "$nfd_index" 2>&1)"
+set -e
+if ! grep -q 'missing from directory index.*saint-l' <<<"$nfd_report"; then
+  log_pass "index rows match filenames regardless of Unicode normalisation"
+else
+  log_fail "index rows match filenames regardless of Unicode normalisation" "$nfd_report"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"
@@ -1074,9 +1117,9 @@ engine_json="$("$CLI" lint "$engine_wiki" --json 2>&1)"
 engine_json_rc=$?
 set -e
 if [ "$engine_text_rc" -eq 0 ] \
-  && grep -q '^Engine: 1.0.11' <<<"$engine_text" \
+  && grep -q '^Engine: 1.0.12' <<<"$engine_text" \
   && [ "$engine_json_rc" -eq 0 ] \
-  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.11"; assert "commit" in data["engine"]' <<<"$engine_json"; then
+  && python3 -c 'import json,sys; data=json.load(sys.stdin); assert data["engine"]["version"] == "1.0.12"; assert "commit" in data["engine"]' <<<"$engine_json"; then
   log_pass "lint text and JSON reports identify the checker engine"
 else
   log_fail "lint text and JSON reports identify the checker engine" "$engine_text $engine_json"

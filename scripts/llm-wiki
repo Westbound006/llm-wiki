@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import urllib.parse
 import uuid
 from dataclasses import dataclass
@@ -28,7 +29,7 @@ from typing import Any
 
 
 RAW_TYPES = {"articles", "papers", "repos", "notes", "data"}
-LLM_WIKI_VERSION = "1.0.11"
+LLM_WIKI_VERSION = "1.0.12"
 ARTICLE_CATEGORIES = {"concept", "topic", "reference"}
 ARTICLE_DIRS = {
     "concept": "concepts",
@@ -171,6 +172,9 @@ RAW_ALLOWED = {"_index.md", "articles", "papers", "repos", "notes", "data"}
 WIKI_ALLOWED = {"_index.md", "concepts", "topics", "references", "theses", "assets"}
 # Original evidence kept beside its markdown transcript in raw/<type>/
 # (screenshots, exports, scans). Reported as unexpected before; never moved.
+# Data tables that compiled articles cite and analyse (e.g. a cluster
+# database CSV beside the thesis that uses it). Never moved by --fix.
+WIKI_DATA_SUFFIXES = {".csv", ".tsv", ".json", ".xlsx", ".xls"}
 RAW_ATTACHMENT_SUFFIXES = {
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".tif", ".tiff",
     ".pdf", ".csv", ".tsv", ".xlsx", ".xls", ".docx", ".txt", ".json",
@@ -1121,6 +1125,12 @@ def check_unknown_files(ctx: LintContext) -> None:
             for child in sorted(path.iterdir()):
                 if child.name == "_index.md":
                     continue
+                if (
+                    base.name == "wiki"
+                    and child.is_file()
+                    and child.suffix.lower() in WIKI_DATA_SUFFIXES
+                ):
+                    continue
                 if not child.is_file() or child.suffix != ".md":
                     handle_unknown(ctx, child, f"Unexpected file in {ctx.rel(path)}/.")
 
@@ -1319,12 +1329,14 @@ def output_project_why_files(directory: Path) -> list[Path]:
 
 
 def index_links_to(text: str, expected: str) -> bool:
+    # Compare in Unicode NFC: macOS stores filenames decomposed (NFD) while
+    # index text is usually composed, so "Léger" must match either form.
     targets: set[str] = set()
     for link in extract_markdown_links(text):
         target = link.split("#", 1)[0].replace("\\", "/")
-        targets.add(target)
-        targets.add(urllib.parse.unquote(target))
-    return expected in targets
+        targets.add(unicodedata.normalize("NFC", target))
+        targets.add(unicodedata.normalize("NFC", urllib.parse.unquote(target)))
+    return unicodedata.normalize("NFC", expected) in targets
 
 
 def index_frontmatter(ctx: LintContext, path: Path) -> dict[str, Any]:

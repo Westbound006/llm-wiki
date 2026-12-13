@@ -23,6 +23,14 @@ LLM-compiled knowledge bases for any AI agent. Capture rough Ideas, research and
 
 ## Changelog
 
+**v1.0.12** — **Fork: data tables and accented filenames.** Lint now
+accepts data tables (`.csv`, `.tsv`, `.json`, `.xlsx`, `.xls`) kept beside the
+compiled articles that cite them in `wiki/<category>/`, and `--fix` never moves
+them (previously it would have quarantined them and broken the citing theses).
+Index rows now match filenames regardless of Unicode form, so accented names
+such as "Saint-Léger" stored decomposed by macOS are no longer reported as
+missing from their index.
+
 **v1.0.11** — **Fork: owner conventions accepted.** Lint no longer warns
 about original evidence kept beside its transcript in `raw/<type>/`
 (screenshots, PDFs, CSVs, spreadsheets, audio and video), a `00_Meta/` or

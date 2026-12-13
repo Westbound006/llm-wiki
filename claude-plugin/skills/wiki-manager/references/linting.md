@@ -273,7 +273,7 @@ Any file that is not in the canonical allowlist for its location is either a use
 | `inventory/` | `_index.md`, `items/`, `ideas/`, `candidates/`, `entities/`, `corpora/`, `views/` |
 | `datasets/` | `_index.md` + dataset slug directories |
 | `raw/<type>/` and nested namespaces | `_index.md` + valid raw `*.md` files + further namespace directories, each with `_index.md`, plus original evidence attachments kept beside their transcripts (images, PDF, CSV/TSV, spreadsheets, DOCX, TXT, JSON, audio/video) |
-| `wiki/<category>/` | `_index.md` + `*.md` files with valid frontmatter |
+| `wiki/<category>/` | `_index.md` + `*.md` files with valid frontmatter, plus data tables the articles cite (`.csv`, `.tsv`, `.json`, `.xlsx`, `.xls`), which are never moved |
 | `inventory/{items,ideas,candidates,entities,corpora}/` | `_index.md` + `*.md` files with valid inventory record frontmatter |
 | `inventory/views/` | `_index.md` + derived `*.md` view files with lightweight view frontmatter |
 | `datasets/<slug>/` | `_index.md`, `MANIFEST.md`, `samples/`, `profiles/`, `queries/` |
