@@ -29,8 +29,9 @@ define ownership; `/wiki:ingest` reads it before every routing decision. Setting
 `"routing": {"required": true}` in `wikis.json` makes it mandatory. A new
 deterministic `llm-wiki route-preflight` blocks ingest when the rules file or
 any file it references is missing, unreadable or empty, and reports
-byte-identical duplicates of each inbox item anywhere in the hub (paths and
-hashes only). Every routed ingest shows one review table (owned / shared /
+byte-identical duplicates of each inbox item anywhere in the hub or batch
+(paths and hashes only; file names withheld for topics listed as `sensitive`).
+Any preflight failure is treated as blocked. Every routed ingest shows one review table (owned / shared /
 unclear / duplicate) before anything is written; unclear and duplicate items
 are never ingested, and misfiled items can be moved to their owning wiki's
 inbox with confirmation. Routing reads only the item, the rules and each wiki's

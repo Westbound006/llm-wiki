@@ -153,16 +153,30 @@ applies only when the file exists.
 python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki" route-preflight --hub "$HUB" <inbox files…>
 ```
 
-It checks that the rules file exists and is readable, that every file it
-references (`~/…` or absolute paths) exists and is readable, and lists
-byte-identical copies of each item anywhere under `HUB/topics/`. It prints
-paths and hashes only, never content.
+It checks that `wikis.json` is valid, that the rules file (if present, or if
+required) is a readable, non-empty file, that every file the rules reference is
+readable, and that each item is readable; and it lists byte-identical copies of
+each item anywhere under `HUB/topics/` and within the same batch. It prints
+paths and hashes only, never content; for topics listed in
+`"routing": {"sensitive": [...]}` it withholds file names and shows only the
+topic and folder.
 
-- `"status": "blocked"` → **stop. Ingest nothing**, show the blockers, and ask
-  the owner to fix them. Never fall back to guessing from `config.md` scopes
-  when routing is required or the rules file exists.
+- Exit code **3** / `"status": "blocked"` → **stop. Ingest nothing**, show the
+  blockers, and ask the owner to fix them. Never fall back to guessing from
+  `config.md` scopes when routing is required or the rules file exists.
+- **Any other failure of the preflight itself** (helper missing, Python
+  missing, a traceback, a non-zero exit other than 3, or output that is not
+  JSON) → treat exactly as blocked.
 - An item with `duplicates` → **do not ingest it**. List it in the review
-  table with the duplicate paths, default choice `leave`.
+  table with the duplicate locations, default choice `leave`.
+
+What the preflight does **not** check (so the model must still apply the
+rules): references written other than as `~/…` or absolute paths (wrap paths
+containing spaces in backticks); whether the rules are complete or consistent;
+near-duplicates (a raw file that ingest rewrote with new frontmatter does not
+match its original byte-for-byte; the provenance ledger in step 2 of "For all
+sources" covers URL duplicates); and URL or freeform-text items, which are not
+files.
 
 **Applying the rules (followed by the model, not enforced by code):**
 
@@ -174,23 +188,28 @@ paths and hashes only, never content.
   rules (for example a rule that some wikis must never enter a git repository
   with a remote) still apply in full.
 - Classify every item as **owned** (rules clearly give one owning wiki),
-  **shared** (rules explicitly allow the item in more than one wiki), or
-  **unclear** (the rules do not cover it, two rules conflict, or identity is
-  uncertain, e.g. two people with the same name and no distinguishing date).
+  **shared** (rules explicitly allow the item in a named set of wikis), or
+  **unclear** (the rules do not cover it, two rules conflict and the rules do
+  not say which wins, or identity is uncertain, e.g. two people with the same
+  name and no distinguishing date).
 - **Unclear items are never ingested.** They stay untouched in the inbox and go
   in the review table with the reason. Do not ingest first and correct later.
 
 ### Scope guard and review table
 
-Applies to every ingest when routing is active, with or without `--wiki`.
+Applies to every hub ingest when routing is active, with or without `--wiki`.
+It does not apply to `--local` (a single project-local wiki with no hub
+routing).
 Before writing anything, show one table:
 `| # | Title | Requested wiki | → Owning wiki | Class | Reason |`, where Class
 is owned / shared / unclear / duplicate. Then ask once, accepting one answer
 for all rows or a choice per row number:
 
-- `ingest` — ingest the row into its owning wiki (or, for `shared`, into the
-  requested wiki). Not offered for `unclear` or `duplicate` rows until the
-  owner names the target wiki.
+- `ingest` — ingest the row into its owning wiki. For `shared`, ingest into
+  the requested wiki only if it is one of the allowed wikis; otherwise ask the
+  owner which allowed wiki to use. Not offered for `unclear` or `duplicate`
+  rows until the owner names the target wiki; a duplicate then still goes
+  through the provenance duplicate prompt in "For all sources" step 2.
 - `move` — for an inbox file only: MOVE (not copy) it byte-for-byte into the
   owning wiki's `inbox/`, keeping its filename, and log the move in both wikis'
   `log.md`. If that name already exists there, stop and ask instead of
@@ -234,7 +253,7 @@ If only one topic wiki exists, still ask (don't assume). If zero topic wikis exi
 
 #### Batch mode (--inbox)
 
-When `--inbox` is set and no `--wiki` was provided, classify items as a batch:
+Fallback only, when routing is NOT active. When `--inbox` is set and no `--wiki` was provided, classify items as a batch:
 
 1. Scan inbox, fetch/read each item to get title + summary
 2. For each item, match against topic wiki scopes (and `HUB/routing.md` when it exists)

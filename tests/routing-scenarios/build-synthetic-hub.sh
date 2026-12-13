@@ -15,7 +15,7 @@ done
 mk wikis.json <<'JSON'
 {
   "default": "<HUB>",
-  "routing": {"required": true, "rules": "routing.md"},
+  "routing": {"required": true, "rules": "routing.md", "sensitive": ["diary", "casework"]},
   "wikis": {
     "hub": {"path": "<HUB>", "description": "Hub"},
     "alex-family": {"path": "topics/alex-family", "description": "Alex Example's own family tree and DNA"},
@@ -45,6 +45,7 @@ mk "$OWN" <<'MD'
 Rules: route by the person the evidence is about, never by surname or place alone.
 Shared digests, methods and multi-person analysis go to general.
 Medical-practitioner records about Alex may be kept in BOTH diary and casework.
+Personal reflections and private feelings go to diary, whichever family they mention (this rule wins over "route by person").
 MD
 
 if [ "$MODE" != "--no-rules" ]; then
