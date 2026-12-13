@@ -226,6 +226,25 @@ is still shown and a single `y` confirms.
 Without a rules file and without `routing.required`, routing falls back to the
 `config.md` scopes described below.
 
+#### Known limitations (recorded 2026-12-13, v1.0.14; not yet addressed)
+
+- `wikis.json` that is valid JSON but has the wrong top-level structure (for
+  example a list instead of an object) may pass registry validation, so a
+  `routing.required` setting inside it would not be seen.
+- Existing files under `HUB/topics/` that cannot be read are skipped silently
+  during duplicate scanning, so a duplicate stored in an unreadable file is not
+  reported.
+- Sensitive file-name withholding is not applied on every duplicate-reporting
+  path: same-batch duplicates report the other item's full path even when that
+  item sits in a topic listed as `sensitive`.
+- Legitimately shared documents (for example records the owner keeps in two
+  topics on purpose) are reported as duplicates and held back; there is no
+  explicit duplicate exception yet, so the owner must name the target.
+- Other ingestion entry points, including `/wiki:ingest-collection`, do not yet
+  run the preflight or the review table.
+- Running the preflight and respecting its result depends on the agent
+  following these instructions; nothing outside the agent forces it.
+
 ### Topic Wiki Routing (when no --wiki specified)
 
 When the wiki resolved to the hub (HUB) and no `--wiki` flag was provided, route content to the right topic wiki AFTER fetching the source content (title, summary, tags are now known). When routing is active (rules file present or required), use the preflight, rules and review table above instead of the scope-only matching below.
