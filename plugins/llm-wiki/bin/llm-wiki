@@ -6292,6 +6292,125 @@ def run_checkpoint(args: argparse.Namespace) -> int:
     return handlers[args.checkpoint_command](args)
 
 
+
+ROUTING_REFERENCE_RE = re.compile(r"(?<![\w/])((?:~|/)[^\s`'\"<>|()]+\.(?:md|json|txt|yaml|yml))")
+
+
+def routing_settings(hub: Path) -> dict[str, Any]:
+    """Return the hub's routing settings from wikis.json (absent -> not required)."""
+    registry = hub / "wikis.json"
+    try:
+        data = json.loads(registry.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"required": False, "rules": "routing.md", "registry_error": True}
+    routing = data.get("routing") if isinstance(data, dict) else None
+    if not isinstance(routing, dict):
+        return {"required": False, "rules": "routing.md"}
+    rules = routing.get("rules") if isinstance(routing.get("rules"), str) else "routing.md"
+    return {"required": routing.get("required") is True, "rules": rules}
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def route_preflight_report(hub: Path, items: list[Path]) -> dict[str, Any]:
+    """Deterministic routing preflight. Reports paths and hashes only, never content."""
+    settings = routing_settings(hub)
+    blockers: list[str] = []
+    rules_path = hub / settings["rules"]
+    rules_info: dict[str, Any] = {"path": str(rules_path), "exists": rules_path.is_file()}
+    references: list[dict[str, Any]] = []
+    if rules_path.is_file():
+        try:
+            rules_text = rules_path.read_text(encoding="utf-8")
+            rules_info["readable"] = True
+        except (OSError, UnicodeDecodeError) as exc:
+            rules_text = ""
+            rules_info["readable"] = False
+            blockers.append(f"Routing rules file is unreadable: {rules_path} ({exc}).")
+        if rules_info.get("readable") and not rules_text.strip():
+            blockers.append(f"Routing rules file is empty: {rules_path}.")
+        seen: set[str] = set()
+        for match in ROUTING_REFERENCE_RE.finditer(rules_text):
+            raw = match.group(1).rstrip(".,;:")
+            if raw in seen:
+                continue
+            seen.add(raw)
+            ref = expand_leading_tilde(raw)
+            ok = ref.is_file()
+            readable = False
+            if ok:
+                try:
+                    readable = bool(ref.read_bytes())
+                except OSError:
+                    readable = False
+            references.append({"reference": raw, "path": str(ref), "exists": ok, "readable": readable})
+            if not ok:
+                blockers.append(f"Routing rules reference a missing file: {raw}.")
+            elif not readable:
+                blockers.append(f"Routing rules reference an unreadable or empty file: {raw}.")
+    elif settings["required"]:
+        blockers.append(
+            f"Routing is required by wikis.json but the rules file is missing: {rules_path}."
+        )
+
+    topics = hub / "topics"
+    item_reports: list[dict[str, Any]] = []
+    wanted: dict[int, list[int]] = {}
+    for index, item in enumerate(items):
+        entry: dict[str, Any] = {"item": str(item), "exists": item.is_file()}
+        if item.is_file():
+            entry["sha256"] = file_sha256(item)
+            entry["size"] = item.stat().st_size
+            entry["duplicates"] = []
+            wanted.setdefault(entry["size"], []).append(index)
+        item_reports.append(entry)
+    if wanted and topics.is_dir():
+        item_paths = {item.resolve() for item in items if item.is_file()}
+        for path in topics.rglob("*"):
+            parts = path.relative_to(topics).parts
+            if any(part.startswith(".wiki-") or part == ".obsidian" for part in parts):
+                continue
+            try:
+                if not path.is_file() or path.is_symlink():
+                    continue
+                size = path.stat().st_size
+            except OSError:
+                continue
+            if size not in wanted or path.resolve() in item_paths:
+                continue
+            digest = None
+            for index in wanted[size]:
+                if digest is None:
+                    try:
+                        digest = file_sha256(path)
+                    except OSError:
+                        break
+                if digest == item_reports[index]["sha256"]:
+                    item_reports[index]["duplicates"].append(str(path.relative_to(hub)))
+    return {
+        "hub": str(hub),
+        "routing_required": settings["required"],
+        "rules": rules_info,
+        "references": references,
+        "status": "blocked" if blockers else "ok",
+        "blockers": blockers,
+        "items": item_reports,
+    }
+
+
+def run_route_preflight(args: argparse.Namespace) -> int:
+    hub = resolve_hub(args)
+    items = [expand_leading_tilde(str(item)) for item in args.items]
+    report = route_preflight_report(hub, items)
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    return 1 if report["status"] == "blocked" else 0
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="llm-wiki",
@@ -6333,6 +6452,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="Exit non-zero when config.md engine declarations do not match this checker.",
     )
     lint.set_defaults(func=run_lint)
+
+    route = subparsers.add_parser(
+        "route-preflight",
+        help="Check routing rules and find byte-identical duplicates before ingest.",
+        description=(
+            "Deterministic routing preflight for ingest. Verifies the hub routing "
+            "rules file and every file it references, and reports byte-identical "
+            "copies of each ITEM anywhere under HUB/topics/. Prints paths and "
+            "hashes only. Exits 1 when routing is blocked."
+        ),
+    )
+    route.add_argument("items", nargs="*", help="Inbox files about to be ingested.")
+    route.add_argument("--hub", help="Override hub path.")
+    route.set_defaults(func=run_route_preflight)
 
     archive = subparsers.add_parser(
         "archive",

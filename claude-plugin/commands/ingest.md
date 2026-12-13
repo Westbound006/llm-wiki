@@ -141,48 +141,77 @@ Follow the inbox processing protocol from `references/ingestion.md`:
 
 ### Hub routing rules (`HUB/routing.md`, optional)
 
-If `HUB/routing.md` exists, read it in full before any routing decision, and
-read any file it tells you to read. It holds the owner's standing rules for
-which topic wiki owns what (for example: route by the person or case the
-evidence is about, not by surname or place alone; whose DNA kit numbers map to
-which wiki), plus any house rules for writing raw and compiled files. These
-rules take precedence over the `config.md` scope lines when they disagree, and
-apply to every ingest without the user having to repeat them. If the file does
-not exist, routing uses the `config.md` scopes as described below.
+`HUB/routing.md` holds the owner's routing rules. It should contain routing
+decisions only and point to the files that define ownership (for example a
+person-and-kit registry) rather than copying them. Routing is **required**
+when `HUB/wikis.json` contains `"routing": {"required": true}`; otherwise it
+applies only when the file exists.
 
-### Scope guard (when `--wiki` is specified)
+**Preflight (enforced by the helper, run before reading any item):**
 
-When `--wiki <name>` was given but other active topic wikis exist, check each
-item against the routing rules (or, without `HUB/routing.md`, the other
-wikis' `config.md` scopes) after reading it and BEFORE writing anything:
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki" route-preflight --hub "$HUB" <inbox files…>
+```
 
-- **Belongs here, or unclear** → ingest into `<name>` as requested. Mention
-  unclear items in the final report.
-- **Clearly belongs to another topic wiki** → do not ingest it here. Collect
-  these into one table: `| # | Title | Requested wiki | → Suggested wiki |
-  Reason |`. Ask once, accepting either one answer for all rows or a choice
-  per row number:
-  - `move` — for an inbox file only: MOVE (not copy) it byte-for-byte into
-    the suggested wiki's `inbox/`, keeping its filename, and log the move in
-    both wikis' `log.md`. If a file with that name already exists there, stop
-    and ask instead of overwriting. Moving only stages the file; it is
-    ingested later from that wiki. For a URL or freeform-text item (nothing to
-    move), `move` means: ingest it into the suggested wiki instead of
-    `<name>`.
-  - `here` — ingest it into `<name>` anyway.
-  - `leave` — do nothing; an inbox file stays in `inbox/` untouched.
-  Items that were moved or left are never moved to `inbox/.processed/`; only
-  items actually ingested are. Never move an item without this confirmation,
-  and never move anything out of `inbox/.processed/`.
+It checks that the rules file exists and is readable, that every file it
+references (`~/…` or absolute paths) exists and is readable, and lists
+byte-identical copies of each item anywhere under `HUB/topics/`. It prints
+paths and hashes only, never content.
 
-Skip the scope guard only for `--local` or when `<name>` is the only active
-topic wiki.
+- `"status": "blocked"` → **stop. Ingest nothing**, show the blockers, and ask
+  the owner to fix them. Never fall back to guessing from `config.md` scopes
+  when routing is required or the rules file exists.
+- An item with `duplicates` → **do not ingest it**. List it in the review
+  table with the duplicate paths, default choice `leave`.
+
+**Applying the rules (followed by the model, not enforced by code):**
+
+- Read `HUB/routing.md` in full and every file it references. These take
+  precedence over `config.md` scope lines.
+- **Read only what routing needs:** the item itself, the rules files, and each
+  candidate topic wiki's `config.md` scope lines. Do not open other topic
+  wikis' `raw/`, `wiki/` or `inbox/` content to decide routing. Owner privacy
+  rules (for example a rule that some wikis must never enter a git repository
+  with a remote) still apply in full.
+- Classify every item as **owned** (rules clearly give one owning wiki),
+  **shared** (rules explicitly allow the item in more than one wiki), or
+  **unclear** (the rules do not cover it, two rules conflict, or identity is
+  uncertain, e.g. two people with the same name and no distinguishing date).
+- **Unclear items are never ingested.** They stay untouched in the inbox and go
+  in the review table with the reason. Do not ingest first and correct later.
+
+### Scope guard and review table
+
+Applies to every ingest when routing is active, with or without `--wiki`.
+Before writing anything, show one table:
+`| # | Title | Requested wiki | → Owning wiki | Class | Reason |`, where Class
+is owned / shared / unclear / duplicate. Then ask once, accepting one answer
+for all rows or a choice per row number:
+
+- `ingest` — ingest the row into its owning wiki (or, for `shared`, into the
+  requested wiki). Not offered for `unclear` or `duplicate` rows until the
+  owner names the target wiki.
+- `move` — for an inbox file only: MOVE (not copy) it byte-for-byte into the
+  owning wiki's `inbox/`, keeping its filename, and log the move in both wikis'
+  `log.md`. If that name already exists there, stop and ask instead of
+  overwriting. Moving only stages the file; it is ingested later from that
+  wiki. For a URL or freeform text there is nothing to move: use `ingest`.
+- `leave` — do nothing; an inbox file stays in `inbox/` untouched.
+
+Items that were moved or left are never moved to `inbox/.processed/`; only
+items actually ingested are. Never move or ingest a row without this
+confirmation, and never move anything out of `inbox/.processed/`. If every
+row is owned by the requested wiki and none is unclear or duplicate, the table
+is still shown and a single `y` confirms.
+
+Without a rules file and without `routing.required`, routing falls back to the
+`config.md` scopes described below.
 
 ### Topic Wiki Routing (when no --wiki specified)
 
-When the wiki resolved to the hub (HUB) and no `--wiki` flag was provided, route content to the right topic wiki AFTER fetching the source content (title, summary, tags are now known). If `HUB/routing.md` exists, apply it as above.
+When the wiki resolved to the hub (HUB) and no `--wiki` flag was provided, route content to the right topic wiki AFTER fetching the source content (title, summary, tags are now known). When routing is active (rules file present or required), use the preflight, rules and review table above instead of the scope-only matching below.
 
-**Skip this step entirely if** `--wiki` or `--local` was explicitly provided (the scope guard above applies instead when `--wiki` is given).
+**Skip this step entirely if** `--wiki` or `--local` was explicitly provided (the review table above applies instead when routing is active).
 
 #### Single item (no --inbox)
 

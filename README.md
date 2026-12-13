@@ -23,14 +23,18 @@ LLM-compiled knowledge bases for any AI agent. Capture rough Ideas, research and
 
 ## Changelog
 
-**v1.0.13** — **Fork: ingest routing rules and scope guard.** An optional
-`HUB/routing.md` holds the owner's standing routing rules; `/wiki:ingest` reads
-it before every routing decision, so the rules no longer need repeating each
-session. When `--wiki <name>` is given, ingest now checks every item first:
-items that clearly belong to another topic wiki are listed once for a
-`move` / `here` / `leave` choice (per row) instead of being ingested into the
-wrong wiki. Moves are confirmed, never overwrite, and never touch
-`inbox/.processed/`. Lint allows `routing.md` at the hub root.
+**v1.0.13** — **Fork: fail-safe ingest routing.** An optional
+`HUB/routing.md` holds the owner's routing rules and points to the files that
+define ownership; `/wiki:ingest` reads it before every routing decision. Setting
+`"routing": {"required": true}` in `wikis.json` makes it mandatory. A new
+deterministic `llm-wiki route-preflight` blocks ingest when the rules file or
+any file it references is missing, unreadable or empty, and reports
+byte-identical duplicates of each inbox item anywhere in the hub (paths and
+hashes only). Every routed ingest shows one review table (owned / shared /
+unclear / duplicate) before anything is written; unclear and duplicate items
+are never ingested, and misfiled items can be moved to their owning wiki's
+inbox with confirmation. Routing reads only the item, the rules and each wiki's
+`config.md`. Synthetic routing scenarios live in `tests/routing-scenarios/`.
 
 **v1.0.12** — **Fork: data tables and accented filenames.** Lint now
 accepts data tables (`.csv`, `.tsv`, `.json`, `.xlsx`, `.xls`) kept beside the
