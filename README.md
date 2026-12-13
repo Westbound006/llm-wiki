@@ -23,6 +23,13 @@ LLM-compiled knowledge bases for any AI agent. Capture rough Ideas, research and
 
 ## Changelog
 
+**v1.0.11** — **Fork: owner conventions accepted.** Lint no longer warns
+about original evidence kept beside its transcript in `raw/<type>/`
+(screenshots, PDFs, CSVs, spreadsheets, audio and video), a `00_Meta/` or
+`templates/` folder at a wiki root, or article media in `wiki/assets/`. Other
+unknown files, such as executables, are still reported. The lint reference now
+documents these allowances alongside the helper folders from v1.0.8–v1.0.10.
+
 **v1.0.10** — **Fork: quieter lint on macOS.** Lint no longer reports the
 `.DS_Store` files that macOS Finder creates in every folder (and `--fix` no
 longer quarantines them), and it accepts the `.wiki-index/` search cache that
