@@ -1010,6 +1010,28 @@ else
   log_fail "lint ignores .DS_Store files and the .wiki-index cache" "$os_junk_report"
 fi
 
+owner_conv="$tmpdir/owner-conventions"
+mkdir "$owner_conv"
+cp -R "$GOLDEN/." "$owner_conv/"
+mkdir -p "$owner_conv/00_Meta" "$owner_conv/templates" "$owner_conv/wiki/assets/places" "$owner_conv/raw/data" "$owner_conv/not-a-convention"
+printf '# Research gaps\n' > "$owner_conv/00_Meta/Research_Gaps.md"
+printf -- '---\ncategory: topic\n---\n' > "$owner_conv/templates/person.md"
+printf 'x' > "$owner_conv/wiki/assets/places/photo.png"
+printf 'x' > "$owner_conv/raw/data/Screenshot 2025-09-26.png"
+printf 'a,b\n' > "$owner_conv/raw/data/timeline.csv"
+printf 'x' > "$owner_conv/raw/notes/draft.PDF"
+printf 'x' > "$owner_conv/raw/data/tool.exe"
+set +e
+owner_conv_report="$("$CLI" lint "$owner_conv" 2>&1)"
+set -e
+if ! grep -q '00_Meta\|templates\|wiki/assets\|Screenshot\|timeline\.csv\|draft\.PDF' <<<"$owner_conv_report" \
+  && grep -q 'raw/data/tool\.exe' <<<"$owner_conv_report" \
+  && grep -q '(not-a-convention)' <<<"$owner_conv_report"; then
+  log_pass "lint accepts owner folders, wiki assets and raw evidence attachments"
+else
+  log_fail "lint accepts owner folders, wiki assets and raw evidence attachments" "$owner_conv_report"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"

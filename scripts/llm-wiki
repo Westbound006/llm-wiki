@@ -130,6 +130,10 @@ ROOT_ALLOWED = {
     ".wiki-provenance",
     # Derived BM25 retrieval cache written by the bundled query helper.
     ".wiki-index",
+    # Owner conventions used by this fork's vaults: a research-gaps meta
+    # folder and page templates. Never schema-checked as wiki content.
+    "00_Meta",
+    "templates",
 }
 HUB_ALLOWED = {
     "wikis.json",
@@ -164,7 +168,14 @@ GIT_ROOT_META_ALLOWED = {
     ".gitmodules",
 }
 RAW_ALLOWED = {"_index.md", "articles", "papers", "repos", "notes", "data"}
-WIKI_ALLOWED = {"_index.md", "concepts", "topics", "references", "theses"}
+WIKI_ALLOWED = {"_index.md", "concepts", "topics", "references", "theses", "assets"}
+# Original evidence kept beside its markdown transcript in raw/<type>/
+# (screenshots, exports, scans). Reported as unexpected before; never moved.
+RAW_ATTACHMENT_SUFFIXES = {
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".heic", ".tif", ".tiff",
+    ".pdf", ".csv", ".tsv", ".xlsx", ".xls", ".docx", ".txt", ".json",
+    ".mp3", ".m4a", ".wav", ".mp4", ".mov",
+}
 INVENTORY_ALLOWED = {
     "_index.md",
     "items",
@@ -1088,6 +1099,8 @@ def check_unknown_files(ctx: LintContext) -> None:
                 continue
             for child in sorted(path.rglob("*")):
                 if child.is_dir() or child.name == "_index.md":
+                    continue
+                if child.is_file() and child.suffix.lower() in RAW_ATTACHMENT_SUFFIXES:
                     continue
                 if not child.is_file() or child.suffix != ".md":
                     handle_unknown(ctx, child, f"Unexpected file in {ctx.rel(child.parent)}/.")
