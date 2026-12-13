@@ -1051,6 +1051,30 @@ else
   log_fail "lint accepts data tables beside compiled articles and --fix never moves them" "$wiki_data_report $wiki_data_fix"
 fi
 
+nfd_index="$tmpdir/nfd-index"
+mkdir "$nfd_index"
+cp -R "$GOLDEN/." "$nfd_index/"
+python3 - "$nfd_index" <<'PY'
+import sys, unicodedata
+from pathlib import Path
+root = Path(sys.argv[1])
+nfc = "2026-01-04-saint-léger-family.md"
+nfd = unicodedata.normalize("NFD", nfc)
+src = root / "raw/articles/2026-01-01-sample-article.md"
+(root / "raw/articles" / nfd).write_text(src.read_text(encoding="utf-8").replace("Sample Article Source", "Saint Leger Source"), encoding="utf-8")
+idx = root / "raw/articles/_index.md"
+text = idx.read_text(encoding="utf-8").rstrip("\n")
+idx.write_text(text + f"\n| [{nfc}]({nfc}) | Saint Leger family | testing | 2026-01-04 |\n", encoding="utf-8")
+PY
+set +e
+nfd_report="$("$CLI" lint "$nfd_index" 2>&1)"
+set -e
+if ! grep -q 'missing from directory index.*saint-l' <<<"$nfd_report"; then
+  log_pass "index rows match filenames regardless of Unicode normalisation"
+else
+  log_fail "index rows match filenames regardless of Unicode normalisation" "$nfd_report"
+fi
+
 link_integrity="$tmpdir/link-integrity"
 mkdir "$link_integrity"
 cp -R "$GOLDEN/." "$link_integrity/"

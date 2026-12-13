@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import urllib.parse
 import uuid
 from dataclasses import dataclass
@@ -1328,12 +1329,14 @@ def output_project_why_files(directory: Path) -> list[Path]:
 
 
 def index_links_to(text: str, expected: str) -> bool:
+    # Compare in Unicode NFC: macOS stores filenames decomposed (NFD) while
+    # index text is usually composed, so "Léger" must match either form.
     targets: set[str] = set()
     for link in extract_markdown_links(text):
         target = link.split("#", 1)[0].replace("\\", "/")
-        targets.add(target)
-        targets.add(urllib.parse.unquote(target))
-    return expected in targets
+        targets.add(unicodedata.normalize("NFC", target))
+        targets.add(unicodedata.normalize("NFC", urllib.parse.unquote(target)))
+    return unicodedata.normalize("NFC", expected) in targets
 
 
 def index_frontmatter(ctx: LintContext, path: Path) -> dict[str, Any]:
