@@ -16,7 +16,7 @@ in the installed plugin root. In a source checkout use `scripts/llm-wiki` and
 
 | Enforced by the helper | Depends on the agent following this file |
 |---|---|
-| Routing preflight must pass (same blockers as ingest) | Deciding which wiki owns a note, from `routing.md` and the files it names |
+| Routing preflight must pass (same blockers as ingest); a copy approved by a `routing-shared` rule is never moved | Deciding which wiki owns a note, from `routing.md` and the files it names |
 | Body bytes unchanged (checked at plan and at verify) | Holding unclear notes instead of moving them |
 | Never overwrites: a same-name file at the destination stops the plan | Showing the review table and getting the owner's choice |
 | Refuses a note that is still cited (`sources:` in any topic, Markdown links in any topic, wiki-links and raw `source:` fields in its own topic) | Deciding what to do with those citations (that is a research change); references the checker cannot see, such as plain-text mentions |
@@ -47,6 +47,9 @@ blocked: stop, as for ingest. Per note it reports:
   names. The scanned topic's own note paths are shown, because the plan needs
   them. If routing is blocked (including a malformed `sensitive` list), no
   notes or names are reported at all.
+- `shared`: the `routing-shared` rule in `routing.md` that approves this exact
+  copy in its current wiki (and `shared_rule` on an identical copy elsewhere).
+  Such a note is deliberately shared, not misplaced: classify it `shared`.
 - `move_blockers`: references that a move would break.
 
 ### 2. Classify (agent, read-only)
@@ -95,6 +98,7 @@ files as 0644, so re-apply the stricter mode after the move.
 | Code | Meaning | What to do |
 |---|---|---|
 | `ROUTING_BLOCKED` | Preflight failed | Fix the routing blockers first |
+| `SHARED_COPY` | A `routing-shared` rule approves this copy where it is | Leave it; change `routing.md` first if the approval is wrong |
 | `REFERENCED` | Articles, records, outputs, raw notes, links, wiki-links or a multi-link index line still point at it | Show the citing files; the owner decides (recompile, remove the citation, or leave the note) |
 | `OUTGOING_LINKS` | Relative links or wiki-links in the body would stop resolving | Hold; or `--accept-broken-links` after the owner agrees (listed as a warning) |
 | `DEST_EXISTS_IDENTICAL` | Same name, same bytes at the destination | `--use-existing` keeps that copy and removes this one; or `--as <name>` |

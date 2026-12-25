@@ -195,5 +195,17 @@ set +e; o="$("$CLI" relocate scan --hub "$h10" --wiki alex-family)"; rc=$?; set 
 if [ "$rc" -eq 3 ] && ! grep -q 'private-name' <<<"$o" && j 'assert d["notes"]==[]' <<<"$o"; then
   ok "a malformed sensitive list blocks the scan before any names are printed"; else no "a malformed sensitive list blocks the scan before any names are printed" "$o"; fi
 
+# --- routing-shared (PR 18) integration ---------------------------------
+h11="$tmp/h11"; mkhub "$h11"
+cp "$h11/$note" "$h11/$dest"
+sum="$(sha256sum "$h11/$note" | cut -c1-64)"
+printf '\n```routing-shared\n[{"id": "blair-pacific", "wikis": ["alex-family", "blair-family"], "sha256": ["%s"]}]\n```\n' "$sum" >> "$h11/routing.md"
+set +e; o="$("$CLI" relocate scan --hub "$h11" "$note")"; rc=$?; set -e
+if [ "$rc" -eq 0 ] && j 'n=d["notes"][0]; assert n["shared"]=={"rule":"blair-pacific","wikis":["alex-family","blair-family"]}, n; assert n["same_name_elsewhere"][0]["shared_rule"]=="blair-pacific", n' <<<"$o"; then
+  ok "scan marks a copy approved by routing-shared as shared"; else no "scan marks a copy approved by routing-shared as shared" "$o"; fi
+planrc "$h11" "$note" --use-existing
+if [ "$rc" -eq 3 ] && j 'assert d["code"]=="SHARED_COPY"' <<<"$o"; then
+  ok "plan refuses to relocate an approved shared copy"; else no "plan refuses to relocate an approved shared copy" "$o"; fi
+
 echo "Results: $pass passed, $fail failed, $((pass+fail)) total"
 [ "$fail" -eq 0 ]

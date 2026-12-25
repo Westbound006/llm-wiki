@@ -7226,6 +7226,30 @@ def relocate_resolve_note(hub: Path, value: str) -> Path:
     return path
 
 
+def relocate_sharing(hub: Path) -> list[dict[str, Any]]:
+    """Parsed routing-shared rules (the preflight has already validated them)."""
+    settings, _ = routing_settings(hub)
+    try:
+        registry = json.loads((hub / "wikis.json").read_text(encoding="utf-8"))
+        names = set(registry.get("wikis", {})) if isinstance(registry, dict) else set()
+        rules_text = (hub / settings["rules"]).read_text(encoding="utf-8")
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, AttributeError):
+        return []
+    rules, _ = shared_rules(rules_text, names)
+    return rules
+
+
+def relocate_shared_here(rules: list[dict[str, Any]], topic: str, rel_in_topic: str,
+                         digest: str) -> dict[str, Any] | None:
+    """The routing-shared rule that approves this exact note in its current wiki."""
+    for rule in rules:
+        if topic not in rule["wikis"]:
+            continue
+        if digest in rule["sha256"] or any(path_glob_match(rel_in_topic, pat) for pat in rule["files"]):
+            return {"rule": rule["id"], "wikis": list(rule["wikis"])}
+    return None
+
+
 def relocate_scan_report(hub: Path, notes: list[str], wikis: list[str]) -> dict[str, Any]:
     preflight = route_preflight_report(hub, [])
     settings, _ = routing_settings(hub)
@@ -7250,6 +7274,7 @@ def relocate_scan_report(hub: Path, notes: list[str], wikis: list[str]) -> dict[
         return {"hub": str(hub), "status": "blocked", "blockers": blockers,
                 "routing_required": preflight["routing_required"], "rules": preflight["rules"],
                 "references": preflight["references"], "notes": []}
+    sharing = relocate_sharing(hub)
     by_name, by_size = relocate_file_index(hub)
     grouped: dict[str, list[Path]] = {}
     for note in selected:
@@ -7271,6 +7296,8 @@ def relocate_scan_report(hub: Path, notes: list[str], wikis: list[str]) -> dict[
                 continue
             entry["sha256"] = file_sha256(note)
             entry["body_sha256"] = relocate_body_sha(text)
+            rel_in_topic = Path(key).relative_to(os.path.realpath(topics[slug])).as_posix()
+            entry["shared"] = relocate_shared_here(sharing, slug, rel_in_topic, entry["sha256"])
             fields = relocate_frontmatter_fields(text)
             source_refs = []
             for field in RELOCATE_SOURCE_FIELDS:
@@ -7292,8 +7319,16 @@ def relocate_scan_report(hub: Path, notes: list[str], wikis: list[str]) -> dict[
                 other_topic = relocate_topic_of(hub, other)
                 if other_topic is None or other_topic[0] == slug:
                     continue
-                same_name.append({"location": relocate_label(hub, other, sensitive),
-                                  "match": relocate_compare(note, other)})
+                found = {"location": relocate_label(hub, other, sensitive),
+                         "match": relocate_compare(note, other)}
+                if found["match"] == "identical":
+                    rule = shared_rule_for(sharing, slug, other_topic[0],
+                                           Path(os.path.realpath(other)).relative_to(
+                                               os.path.realpath(other_topic[1])).as_posix(),
+                                           entry["sha256"])
+                    if rule:
+                        found["shared_rule"] = rule
+                same_name.append(found)
             entry["same_name_elsewhere"] = same_name
             identical = []
             for other in by_size.get(note.stat().st_size, []):
@@ -7408,6 +7443,11 @@ def relocate_plan(hub: Path, note_value: str, dest_slug: str, new_name: str | No
             raise RelocateError("BAD_NAME", "--as must be a plain file name ending in .md.")
 
     rel_in_topic = Path(os.path.realpath(note)).relative_to(os.path.realpath(src_root))
+    shared = relocate_shared_here(relocate_sharing(hub), src_slug, rel_in_topic.as_posix(), file_sha256(note))
+    if shared:
+        raise RelocateError("SHARED_COPY",
+                            f"routing-shared rule {shared['rule']!r} approves this copy in topics/{src_slug}; "
+                            "it is deliberately shared, not misplaced. Change routing.md first if that is wrong.")
     dest_rel_in_topic = rel_in_topic.with_name(new_name) if new_name else rel_in_topic
     dest_note = dest_root / dest_rel_in_topic
     try:
