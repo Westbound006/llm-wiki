@@ -345,6 +345,7 @@ Track uncompiled sources by comparing `raw/_index.md` ingestion dates against th
 ## Transactions, Provenance, and Retrieval
 
 - [references/operation-transactions.md](references/operation-transactions.md): edits or deletes of existing files (e.g. `lint --fix`, Guardian auto-fixes) go through `"${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-transaction"` (dry-run `inspect` -> hash-verified `apply` -> `recover`), never inline `rm`/overwrite.
+- [references/relocation.md](references/relocation.md): moving a note that was already ingested into the wrong topic wiki (`/wiki:ingest --relocate`): read-only `llm-wiki relocate scan`, owner review, then one hub-rooted transaction and `relocate verify`.
 - [references/provenance.md](references/provenance.md): source identity ledger and independent-source counting (`llm-wiki-provenance`); used by ingest, compile, and lint.
 - [references/retrieval.md](references/retrieval.md): optional local BM25 index (`llm-wiki-retrieve`) used as a supplementary fast path by `/wiki:query`.
 

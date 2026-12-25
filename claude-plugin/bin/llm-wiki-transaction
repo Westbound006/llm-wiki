@@ -6,6 +6,10 @@ Usage:
     llm-wiki-transaction apply <bundle.json> --wiki <path> --approved-plan-sha256 <hash>
     llm-wiki-transaction recover --wiki <path>
 
+inspect prints JSON on stdout; its "approval_sha256" field is the value to
+pass to apply (there is no separate approve command). Do not apply when
+inspect reports "ok": false.
+
 Exit codes: 0 ok, 2 usage error, 3 validation/precondition failure.
 """
 import argparse
@@ -21,7 +25,11 @@ from pathsafe import PathSafetyError  # noqa: E402
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(prog="llm-wiki-transaction")
+    parser = argparse.ArgumentParser(
+        prog="llm-wiki-transaction",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_inspect = sub.add_parser("inspect")

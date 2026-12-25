@@ -1,6 +1,6 @@
 ---
 description: "Ingest source material into an active wiki. Accepts URLs, file paths, PDFs, freeform text, or processes the inbox. Supports tweets via Grok MCP."
-argument-hint: "<url|filepath|\"text\"> [--type articles|papers|repos|notes|data] [--raw-subdir <path>] [--title \"Title\"] [--inbox] [--wiki <name>] [--local] [--auto-classify] [--new-topic <name>] [--project <slug>] [--include-archived]"
+argument-hint: "<url|filepath|\"text\"> [--type articles|papers|repos|notes|data] [--raw-subdir <path>] [--title \"Title\"] [--inbox] [--wiki <name>] [--local] [--auto-classify] [--new-topic <name>] [--project <slug>] [--include-archived] [--relocate [--wiki <name>] [<raw-note>…]]"
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), Bash(mv:*), Bash(mkdir:*), Bash(basename:*), Bash(file:*), Bash(curl:*), Bash(mktemp:*), Bash(rm:*), Bash(pdftotext:*), Bash(python3:*), Bash(${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-provenance:*), WebFetch, WebSearch
 ---
 
@@ -84,6 +84,7 @@ There is no ambient project focus — pass `--project` explicitly when you want 
 - **--auto-classify**: For single items, classify into the best-matching topic wiki instead of requiring `--wiki`. Always active for `--inbox` when no `--wiki` is set.
 - **--include-archived**: Explicitly allow ingestion into an archived target
   wiki. Not used for auto-classification.
+- **--relocate**: Do not ingest. Find notes that were already ingested into the wrong topic wiki and move approved ones to their owning wiki. Follow `skills/wiki-manager/references/relocation.md` (read-only scan, review table, hash-verified hub transaction, verify). With `--wiki <name>`, scan that topic; with raw note paths, scan only those.
 - **Source**: Everything else — URL (starts with http), file path (contains / or .), or quoted freeform text
 
 ### If --inbox
@@ -281,6 +282,9 @@ for all rows or a choice per row number:
   wiki. For a URL or freeform text there is nothing to move: use `ingest`.
 - `leave` — do nothing; an inbox file stays in `inbox/` untouched.
 
+A note that was **already ingested** into the wrong wiki is not an inbox file:
+use `/wiki:ingest --relocate` (`references/relocation.md`), never `mv`.
+
 Items that were moved or left are never moved to `inbox/.processed/`; only
 items actually ingested are. Never move or ingest a row without this
 confirmation, and never move anything out of `inbox/.processed/`. If every
@@ -313,6 +317,9 @@ Without a rules file and without `routing.required`, routing falls back to the
   `HUB/topics/` (files over 5 MB are skipped), so very large hubs are slower.
 - Running the preflight and respecting its result depends on the agent
   following these instructions; nothing outside the agent forces it.
+- Notes already ingested into the wrong wiki are found and moved by
+  `--relocate` (`references/relocation.md`). Its scan gathers evidence only;
+  deciding ownership still depends on the agent applying the rules.
 
 ### Topic Wiki Routing (when no --wiki specified)
 
