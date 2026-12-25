@@ -19,9 +19,10 @@ in the installed plugin root. In a source checkout use `scripts/llm-wiki` and
 | Routing preflight must pass (same blockers as ingest) | Deciding which wiki owns a note, from `routing.md` and the files it names |
 | Body bytes unchanged (checked at plan and at verify) | Holding unclear notes instead of moving them |
 | Never overwrites: a same-name file at the destination stops the plan | Showing the review table and getting the owner's choice |
-| Refuses a note that articles, records, other raw notes or body links still cite | Deciding what to do with those citations (that is a research change) |
+| Refuses a note that is still cited (`sources:` in any topic, Markdown links in any topic, wiki-links and raw `source:` fields in its own topic) | Deciding what to do with those citations (that is a research change); references the checker cannot see, such as plain-text mentions |
 | One bundle rooted at HUB, so both wikis change in one approved, journaled transaction | Running `verify` after `apply` and reporting the result |
-| Index links are matched decoded (`%20`, `<...>`) so an encoded row is not "missing" | Reading only what routing needs |
+| Index links are matched decoded (`%20`, `<...>`, link titles) so an encoded row is not "missing"; only single-link rows of the note's own wiki are moved, any other index line blocks the plan | Reading only what routing needs |
+| Holds a note whose body has relative links or wiki-links that would stop resolving (the body is never edited) | Deciding whether that breakage is acceptable (`--accept-broken-links`) |
 
 ## Workflow
 
@@ -42,7 +43,10 @@ blocked: stop, as for ingest. Per note it reports:
   resolve now, and which topic they point into.
 - `same_name_elsewhere` with `match`: `identical`, `same-body` (frontmatter
   differs) or `different`; and `identical_elsewhere` (same bytes, other name).
-  Copies in topics listed as `routing.sensitive` are shown without file names.
+  Copies in other topics listed as `routing.sensitive` are shown without file
+  names. The scanned topic's own note paths are shown, because the plan needs
+  them. If routing is blocked (including a malformed `sensitive` list), no
+  notes or names are reported at all.
 - `move_blockers`: references that a move would break.
 
 ### 2. Classify (agent, read-only)
@@ -81,13 +85,18 @@ one so it names the **same file** from the new folder (for example
 are untouched. A value that did not resolve before the move is left unchanged
 and listed as a warning for review. A rewritten path that points into another
 topic is reported, because it breaks if that wiki is later archived or renamed.
+UTF-8 BOMs and CRLF line endings are kept byte for byte. A bare relative path
+containing spaces is rewritten when it names a real file. A note whose
+permissions are stricter than 0644 is flagged: the transaction writer creates
+files as 0644, so re-apply the stricter mode after the move.
 
 **Blocked plans (exit 3, nothing written):**
 
 | Code | Meaning | What to do |
 |---|---|---|
 | `ROUTING_BLOCKED` | Preflight failed | Fix the routing blockers first |
-| `REFERENCED` | Articles, records, raw notes or links still cite it | Show the citing files; the owner decides (recompile, remove the citation, or leave the note) |
+| `REFERENCED` | Articles, records, outputs, raw notes, links, wiki-links or a multi-link index line still point at it | Show the citing files; the owner decides (recompile, remove the citation, or leave the note) |
+| `OUTGOING_LINKS` | Relative links or wiki-links in the body would stop resolving | Hold; or `--accept-broken-links` after the owner agrees (listed as a warning) |
 | `DEST_EXISTS_IDENTICAL` | Same name, same bytes at the destination | `--use-existing` keeps that copy and removes this one; or `--as <name>` |
 | `DEST_EXISTS_SAME_BODY` | Same name and body, different frontmatter (fields named) | Hold; merge frontmatter by hand or keep both with `--as <name>` |
 | `DEST_EXISTS_DIFFERENT` | Same name, different body | Hold; keep both with `--as <name>`. Never overwrite |

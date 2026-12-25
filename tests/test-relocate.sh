@@ -132,5 +132,68 @@ o="$("$CLI" relocate scan --hub "$h4" topics/alex-family/raw/notes/reflection.md
 if j 'n=d["notes"][0]; assert n["identical_elsewhere"]==["topics/diary/raw/notes/<name withheld: sensitive topic>"], n' <<<"$o" && ! grep -q 'private-name' <<<"$o"; then
   ok "identical copies in sensitive topics are reported without their names"; else no "identical copies in sensitive topics are reported without their names" "$o"; fi
 
+# --- review hardening ---------------------------------------------------
+planrc(){ set +e; o="$("$CLI" relocate plan --hub "$1" "$2" --to blair-family "${@:3}")"; rc=$?; set -e; }
+applyver(){ local h; h="$("$TX" inspect "$2" --wiki "$1" | j 'print(d["approval_sha256"])')" && "$TX" apply "$2" --wiki "$1" --approved-plan-sha256 "$h" >/dev/null && "$CLI" relocate verify --hub "$1" "$2" >/dev/null; }
+
+h5="$tmp/h5"; mkhub "$h5"; mkdir -p "$h5/topics/alex-family/output"
+printf -- '---\ntitle: out\nsources: ["raw/notes/2026-02-01-blair pacific line.md"]\n---\nx\n' > "$h5/topics/alex-family/output/o.md"
+planrc "$h5" "$note"
+if [ "$rc" -eq 3 ] && grep -q 'output/o.md' <<<"$o"; then ok "an output citing the note blocks the move"; else no "an output citing the note blocks the move" "$o"; fi
+rm "$h5/topics/alex-family/output/o.md"
+printf -- '---\ntitle: g\n---\nSee [b](<../../../alex-family/raw/notes/2026-02-01-blair pacific line.md> "Blair").\n' > "$h5/topics/general/wiki/topics/g.md"
+planrc "$h5" "$note"
+if [ "$rc" -eq 3 ] && grep -q 'topics/general/wiki/topics/g.md' <<<"$o"; then ok "a titled link from another topic blocks the move"; else no "a titled link from another topic blocks the move" "$o"; fi
+rm "$h5/topics/general/wiki/topics/g.md"
+printf -- '---\ntitle: w\n---\nSee [[2026-02-01-blair pacific line]].\n' > "$h5/topics/alex-family/wiki/topics/w.md"
+planrc "$h5" "$note"
+if [ "$rc" -eq 3 ] && grep -q 'wiki/topics/w.md' <<<"$o"; then ok "a wiki-link in the same topic blocks the move"; else no "a wiki-link in the same topic blocks the move" "$o"; fi
+rm "$h5/topics/alex-family/wiki/topics/w.md"
+printf '\n- [Blair](raw/notes/2026-02-01-blair%%20pacific%%20line.md) and [Other](raw/notes/other.md) matter\n' >> "$h5/topics/alex-family/_index.md"
+planrc "$h5" "$note"
+if [ "$rc" -eq 3 ] && grep -q 'not single-link rows' <<<"$o"; then ok "an index line with other links is never removed"; else no "an index line with other links is never removed" "$o"; fi
+
+h6="$tmp/h6"; mkhub "$h6"
+python3 - "$h6/$note" <<'PY2'
+import sys; p=sys.argv[1]; t=open(p,'rb').read()
+t=b'\xef\xbb\xbf'+t.replace(b'\n', b'\r\n').replace(b'\r\r\n', b'\r\n').replace(b'origin-source: inbox/.processed/blair-export.txt', b'origin-source: inbox/.processed/blair export.txt')
+open(p,'wb').write(t)
+PY2
+cp "$h6/topics/alex-family/inbox/.processed/blair-export.txt" "$h6/topics/alex-family/inbox/.processed/blair export.txt"
+before="$(sha256sum "$h6/$note" | cut -c1-64)"
+planrc "$h6" "$note" --out "$tmp/crlf.json"
+if [ "$rc" -eq 0 ] && j 'f={r["field"]:r["new"] for r in d["source_refs"]}; assert f["source"].startswith("../../../alex-family/") and f["origin-source"]=="../../../alex-family/inbox/.processed/blair export.txt", f' <<<"$o" && applyver "$h6" "$tmp/crlf.json" \
+   && head -c3 "$h6/$dest" | grep -q $'\xef\xbb\xbf'; then
+  ok "BOM + CRLF frontmatter and a bare path with a space are rewritten and verified"; else no "BOM + CRLF frontmatter and a bare path with a space are rewritten and verified" "$o"; fi
+
+h7="$tmp/h7"; mkhub "$h7"
+printf '\n![scan](../../inbox/.processed/blair-export.txt)\n' >> "$h7/$note"
+planrc "$h7" "$note"
+if [ "$rc" -eq 3 ] && j 'assert d["code"]=="OUTGOING_LINKS"' <<<"$o"; then ok "body links that would break hold the move"; else no "body links that would break hold the move" "$o"; fi
+planrc "$h7" "$note" --accept-broken-links --out "$tmp/acc.json"
+if [ "$rc" -eq 0 ] && grep -q 'no longer resolve (accepted)' <<<"$o"; then ok "--accept-broken-links records the accepted breakage"; else no "--accept-broken-links records the accepted breakage" "$o"; fi
+
+h8="$tmp/h8"; mkhub "$h8"
+python3 - "$h8/topics/alex-family/raw/notes/_index.md" <<'PY2'
+import sys; p=sys.argv[1]; t=open(p).read().replace('| 2026-02-01 | [Blair Pacific line](2026-02-01-blair%20pacific%20line.md) | 3/5 | blair |', '- [Blair Pacific line](./2026-02-01-blair%20pacific%20line.md "t")'); open(p,'w').write(t)
+PY2
+planrc "$h8" "$note" --as "blair, pacific.md" --out "$tmp/list.json"
+if [ "$rc" -eq 0 ] && applyver "$h8" "$tmp/list.json" && grep -q 'blair,%20pacific.md "t"' "$h8/topics/blair-family/raw/notes/_index.md"; then
+  ok "a titled list-row with ./ is moved and renamed, and verify passes"; else no "a titled list-row with ./ is moved and renamed, and verify passes" "$o"; fi
+
+h9="$tmp/h9"; mkhub "$h9"; chmod 600 "$h9/$note"
+planrc "$h9" "$note"
+if [ "$rc" -eq 0 ] && grep -q 'stricter than the 0644' <<<"$o"; then ok "stricter file permissions are flagged"; else no "stricter file permissions are flagged" "$o"; fi
+
+h10="$tmp/h10"; mkhub "$h10"
+python3 - "$h10/wikis.json" <<'PY2'
+import json,sys; p=sys.argv[1]; d=json.load(open(p)); d["routing"]["sensitive"]="diary"; json.dump(d,open(p,"w"))
+PY2
+printf 'secret reflection copy\n' > "$h10/topics/diary/raw/notes/private-name.md"
+cp "$h10/topics/diary/raw/notes/private-name.md" "$h10/topics/alex-family/raw/notes/reflection.md"
+set +e; o="$("$CLI" relocate scan --hub "$h10" --wiki alex-family)"; rc=$?; set -e
+if [ "$rc" -eq 3 ] && ! grep -q 'private-name' <<<"$o" && j 'assert d["notes"]==[]' <<<"$o"; then
+  ok "a malformed sensitive list blocks the scan before any names are printed"; else no "a malformed sensitive list blocks the scan before any names are printed" "$o"; fi
+
 echo "Results: $pass passed, $fail failed, $((pass+fail)) total"
 [ "$fail" -eq 0 ]
