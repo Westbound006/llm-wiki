@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime as dt
+import fnmatch
 import getpass
 import hashlib
 import json
@@ -6359,19 +6360,259 @@ def readable_regular_file(path: Path) -> tuple[bool, str]:
     return True, ""
 
 
-def route_preflight_report(hub: Path, items: list[Path]) -> dict[str, Any]:
-    """Deterministic routing preflight. Reports paths and hashes only, never content.
+SHARED_BLOCK_RE = re.compile(r"^```routing-shared[ \t]*\n(.*?)^```[ \t]*$", re.M | re.S)
+FRONTMATTER_STRIP_RE = re.compile(r"\A\ufeff?---[ \t]*\n.*?\n---[ \t]*(?:\n|\Z)", re.S)
+# A line that starts a new conversational turn: a timestamp, a "Speaker:" label,
+# a bold speaker label, a bracketed tag, or a markdown heading.
+TURN_START_RE = re.compile(
+    r"^\s*(?:"
+    r"\[?\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}"  # 2026-01-01 / 01/02/2026
+    r"|\[?\d{1,2}:\d{2}"  # 09:15
+    r"|\*\*[^*\n]{1,80}\*\*\s*:?"  # **Speaker**:
+    r"|[^\s:#][^:\n]{0,60}:\s"  # Speaker: text
+    r"|#{1,6}\s"  # heading
+    r"|>\s"  # quoted turn
+    r")"
+)
+SIMILARITY_SUFFIXES = {".md", ".markdown", ".txt", ".csv", ".tsv", ".json", ".jsonl", ".html", ".htm", ".xml"}
+SIMILARITY_MAX_BYTES = 5 * 1024 * 1024
+SIMILARITY_MIN_UNIT_CHARS = 12
+SIMILARITY_REPORT_RATIO = 0.5
+
+
+def shared_rules(rules_text: str, wiki_names: set[str]) -> tuple[list[dict[str, Any]], list[str]]:
+    """Parse the owner's machine-readable sharing rules from routing.md.
+
+    The rules live in one or more fenced blocks whose info string is
+    ``routing-shared`` and whose body is a JSON list of objects:
+    ``{"id": str, "wikis": [two or more topic names], "sha256": [hex...],
+    "files": [topic-relative globs...]}``. At least one of sha256/files is
+    required. Any malformed block is a blocker (fail safe).
+    """
+    rules: list[dict[str, Any]] = []
+    blockers: list[str] = []
+    seen_ids: set[str] = set()
+    for block in SHARED_BLOCK_RE.finditer(rules_text):
+        try:
+            data = json.loads(block.group(1))
+        except json.JSONDecodeError as exc:
+            blockers.append(f"routing-shared block is not valid JSON ({exc.msg} at line {exc.lineno}).")
+            continue
+        if not isinstance(data, list):
+            blockers.append("routing-shared block must be a JSON list of rules.")
+            continue
+        for number, rule in enumerate(data, 1):
+            where = f"routing-shared rule {number}"
+            if not isinstance(rule, dict):
+                blockers.append(f"{where} must be an object.")
+                continue
+            rule_id = rule.get("id")
+            if not isinstance(rule_id, str) or not rule_id.strip():
+                blockers.append(f"{where} needs a non-empty \"id\".")
+                continue
+            where = f"routing-shared rule {rule_id!r}"
+            if rule_id in seen_ids:
+                blockers.append(f"{where} is defined twice.")
+                continue
+            seen_ids.add(rule_id)
+            wikis = rule.get("wikis")
+            if (
+                not isinstance(wikis, list)
+                or len(wikis) < 2
+                or not all(isinstance(w, str) and w for w in wikis)
+                or len(set(wikis)) != len(wikis)
+            ):
+                blockers.append(f"{where} \"wikis\" must list two or more distinct topic names.")
+                continue
+            unknown = [w for w in wikis if w not in wiki_names]
+            if unknown:
+                blockers.append(f"{where} names wikis not in wikis.json: {', '.join(unknown)}.")
+                continue
+            hashes = rule.get("sha256", [])
+            files = rule.get("files", [])
+            if not isinstance(hashes, list) or not all(
+                isinstance(h, str) and re.fullmatch(r"[0-9a-fA-F]{64}", h) for h in hashes
+            ):
+                blockers.append(f"{where} \"sha256\" must be a list of 64-character hex digests.")
+                continue
+            if not isinstance(files, list) or not all(
+                isinstance(f, str) and f.strip() and not f.startswith("/") and ".." not in Path(f).parts
+                for f in files
+            ):
+                blockers.append(
+                    f"{where} \"files\" must be a list of topic-relative paths or globs "
+                    "(for example raw/records/*.md)."
+                )
+                continue
+            if not hashes and not files:
+                blockers.append(f"{where} needs \"sha256\" or \"files\" so it names specific copies.")
+                continue
+            rules.append(
+                {
+                    "id": rule_id,
+                    "wikis": list(wikis),
+                    "sha256": {h.lower() for h in hashes},
+                    "files": list(files),
+                }
+            )
+    return rules, blockers
+
+
+def shared_rule_for(
+    rules: list[dict[str, Any]], target: str | None, copy_topic: str, copy_rel: str, digest: str
+) -> str | None:
+    """Return the id of the rule that allows this exact copy alongside TARGET."""
+    if not target or target == copy_topic:
+        return None
+    for rule in rules:
+        if target not in rule["wikis"] or copy_topic not in rule["wikis"]:
+            continue
+        if digest in rule["sha256"]:
+            return rule["id"]
+        if any(fnmatch.fnmatchcase(copy_rel, pattern) for pattern in rule["files"]):
+            return rule["id"]
+    return None
+
+
+def comparison_units(data: bytes) -> list[str] | None:
+    """Normalised turn/paragraph units for similarity screening, or None if not text.
+
+    Frontmatter is dropped (ingest rewrites it); text is NFC-normalised,
+    case-folded and whitespace-collapsed. A unit is a paragraph, split further
+    wherever a line looks like the start of a new turn, so a speaker label or
+    timestamp stays part of the unit it introduces.
+    """
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    text = FRONTMATTER_STRIP_RE.sub("", text, count=1)
+    text = unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n")
+    units: list[str] = []
+    current: list[str] = []
+
+    def flush() -> None:
+        if current:
+            unit = " ".join(" ".join(current).split()).casefold()
+            if len(unit) >= SIMILARITY_MIN_UNIT_CHARS and set(unit) - set("-=*_#>|: "):
+                units.append(unit)
+            current.clear()
+
+    for line in text.split("\n"):
+        if not line.strip():
+            flush()
+            continue
+        if current and TURN_START_RE.match(line):
+            flush()
+        current.append(line.strip())
+    flush()
+    return units
+
+
+def unit_counts(units: list[str]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for unit in units:
+        key = hashlib.sha256(unit.encode("utf-8")).hexdigest()
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def ordered_keys(units: list[str]) -> list[str]:
+    return [hashlib.sha256(unit.encode("utf-8")).hexdigest() for unit in units]
+
+
+def same_order(item_keys: list[str], other_keys: list[str]) -> bool:
+    """True when the units both files share appear in the same relative order."""
+    shared = set(item_keys) & set(other_keys)
+    a = [k for k in item_keys if k in shared]
+    b = [k for k in other_keys if k in shared]
+    # Compare first occurrences only; repeated units do not decide order.
+    def firsts(keys: list[str]) -> list[str]:
+        seen: set[str] = set()
+        out = []
+        for k in keys:
+            if k not in seen:
+                seen.add(k)
+                out.append(k)
+        return out
+    return firsts(a) == firsts(b)
+
+
+def similarity_entry(
+    location: str, item_units: list[str], other_units: list[str]
+) -> dict[str, Any] | None:
+    item_c = unit_counts(item_units)
+    other_c = unit_counts(other_units)
+    shared = sum(min(n, other_c.get(k, 0)) for k, n in item_c.items())
+    if not shared:
+        return None
+    n_item, n_other = len(item_units), len(other_units)
+    if shared / n_item < SIMILARITY_REPORT_RATIO and shared / n_other < SIMILARITY_REPORT_RATIO:
+        return None
+    item_only = n_item - shared
+    other_only = n_other - shared
+    order_ok = same_order(ordered_keys(item_units), ordered_keys(other_units))
+    if item_only:
+        verdict = "related"
+    elif other_only:
+        verdict = "possible-duplicate (item text is contained in the existing file)"
+    elif order_ok:
+        verdict = "possible-duplicate (same text, different bytes)"
+    else:
+        verdict = "possible-duplicate (same units, different order)"
+    return {
+        "location": location,
+        "verdict": verdict,
+        "item_units": n_item,
+        "existing_units": n_other,
+        "shared_units": shared,
+        "units_only_in_item": item_only,
+        "units_only_in_existing": other_only,
+        "same_order": order_ok,
+    }
+
+
+def item_class(entry: dict[str, Any]) -> str:
+    if entry.get("problem"):
+        return "blocked"
+    if entry.get("duplicates"):
+        return "duplicate"
+    if any(s["verdict"].startswith("possible-duplicate") for s in entry.get("similar", [])):
+        return "possible-duplicate"
+    if entry.get("shared_copies"):
+        return "shared-allowed"
+    if entry.get("similar"):
+        return "related"
+    return "new"
+
+
+def route_preflight_report(
+    hub: Path, items: list[Path], target: str | None = None
+) -> dict[str, Any]:
+    """Deterministic routing preflight. Reports paths, hashes and counts only, never content.
 
     Limits (documented in commands/ingest.md): references are checked only when
     written as `~/...` or absolute paths (backticked paths may contain spaces);
-    duplicates are byte-identical matches of inbox FILES only.
+    exact duplicates are byte-identical matches of FILES; similarity screening
+    compares normalised turn/paragraph units of text files under topic raw/
+    and inbox/ folders and is a screening signal, not proof.
     """
     settings, blockers = routing_settings(hub)
+    wiki_names: set[str] = set()
+    try:
+        registry = json.loads((hub / "wikis.json").read_text(encoding="utf-8"))
+        if isinstance(registry, dict) and isinstance(registry.get("wikis"), dict):
+            wiki_names = set(registry["wikis"])
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        pass
+    if target is not None and target not in wiki_names:
+        blockers.append(f"Target wiki {target!r} is not in wikis.json.")
     rules_path = hub / settings["rules"]
     rules_ok, rules_problem = readable_regular_file(rules_path)
     rules_present = os.path.lexists(rules_path)
     rules_info: dict[str, Any] = {"path": str(rules_path), "present": rules_present, "ok": rules_ok}
     references: list[dict[str, Any]] = []
+    sharing: list[dict[str, Any]] = []
     if rules_present and not rules_ok:
         blockers.append(f"Routing rules file is {rules_problem}: {rules_path}.")
     elif not rules_present and settings["required"]:
@@ -6384,8 +6625,10 @@ def route_preflight_report(hub: Path, items: list[Path]) -> dict[str, Any]:
         except (OSError, UnicodeDecodeError) as exc:
             rules_text = ""
             blockers.append(f"Routing rules file is unreadable: {rules_path} ({exc}).")
+        sharing, share_blockers = shared_rules(rules_text, wiki_names)
+        blockers.extend(share_blockers)
         seen: set[str] = set()
-        for match in ROUTING_REFERENCE_RE.finditer(rules_text):
+        for match in ROUTING_REFERENCE_RE.finditer(SHARED_BLOCK_RE.sub("", rules_text)):
             raw = (match.group(1) or match.group(2) or "").strip().rstrip(".,;:")
             if not raw or raw in seen:
                 continue
@@ -6399,6 +6642,7 @@ def route_preflight_report(hub: Path, items: list[Path]) -> dict[str, Any]:
     topics = hub / "topics"
     sensitive = set(settings["sensitive"])
     item_reports: list[dict[str, Any]] = []
+    item_units: dict[int, list[str]] = {}
     wanted: dict[int, list[int]] = {}
     for index, item in enumerate(items):
         entry: dict[str, Any] = {"item": str(item)}
@@ -6410,11 +6654,17 @@ def route_preflight_report(hub: Path, items: list[Path]) -> dict[str, Any]:
             try:
                 entry["sha256"] = file_sha256(item)
                 entry["size"] = item.stat().st_size
+                if entry["size"] <= SIMILARITY_MAX_BYTES:
+                    units = comparison_units(item.read_bytes())
+                    if units:
+                        item_units[index] = units
             except OSError as exc:
                 entry["problem"] = f"unreadable ({exc.strerror or exc})"
                 blockers.append(f"Item is unreadable: {item}.")
             else:
                 entry["duplicates"] = []
+                entry["shared_copies"] = []
+                entry["similar"] = []
                 wanted.setdefault(entry["size"], []).append(index)
         item_reports.append(entry)
 
@@ -6426,12 +6676,27 @@ def route_preflight_report(hub: Path, items: list[Path]) -> dict[str, Any]:
             return f"topics/{parts[1]}/{area}/<name withheld: sensitive topic>"
         return rel.as_posix()
 
-    # Identical items within the same batch.
+    # Identical and similar items within the same batch.
     for indexes in wanted.values():
         for pos, i in enumerate(indexes):
             for j in indexes[pos + 1:]:
                 if item_reports[i]["sha256"] == item_reports[j]["sha256"]:
                     item_reports[j]["duplicates"].append(f"same batch: {items[i]}")
+    identical_pairs = {
+        (i, j)
+        for indexes in wanted.values()
+        for i in indexes
+        for j in indexes
+        if i < j and item_reports[i]["sha256"] == item_reports[j]["sha256"]
+    }
+    for j in sorted(item_units):
+        for i in sorted(item_units):
+            if i >= j or (i, j) in identical_pairs:
+                continue
+            found = similarity_entry(f"same batch: {items[i]}", item_units[j], item_units[i])
+            if found:
+                item_reports[j]["similar"].append(found)
+
     if wanted and topics.is_dir():
         item_paths = set()
         for item in items:
@@ -6439,7 +6704,7 @@ def route_preflight_report(hub: Path, items: list[Path]) -> dict[str, Any]:
                 item_paths.add(item.resolve())
             except OSError:
                 pass
-        for path in topics.rglob("*"):
+        for path in sorted(topics.rglob("*")):
             try:
                 parts = path.relative_to(topics).parts
                 if any(part.startswith(".wiki-") or part == ".obsidian" for part in parts):
@@ -6447,19 +6712,58 @@ def route_preflight_report(hub: Path, items: list[Path]) -> dict[str, Any]:
                 if path.is_symlink() or not path.is_file():
                     continue
                 size = path.stat().st_size
-                if size not in wanted or path.resolve() in item_paths:
+                if path.resolve() in item_paths:
                     continue
-                digest = file_sha256(path)
+                screen = (
+                    bool(item_units)
+                    and len(parts) >= 3
+                    and parts[1] in ("raw", "inbox")
+                    and path.suffix.lower() in SIMILARITY_SUFFIXES
+                    and size <= SIMILARITY_MAX_BYTES
+                )
+                if size not in wanted and not screen:
+                    continue
+                data = path.read_bytes()
             except OSError:
                 continue
-            for index in wanted[size]:
-                if digest == item_reports[index]["sha256"]:
+            digest = hashlib.sha256(data).hexdigest()
+            copy_topic = parts[0]
+            copy_rel = "/".join(parts[1:])
+            identical_to: set[int] = set()
+            for index in wanted.get(size, []):
+                if digest != item_reports[index]["sha256"]:
+                    continue
+                identical_to.add(index)
+                rule_id = shared_rule_for(sharing, target, copy_topic, copy_rel, digest)
+                if rule_id:
+                    item_reports[index]["shared_copies"].append(
+                        {"location": label(path), "wiki": copy_topic, "rule": rule_id}
+                    )
+                else:
                     item_reports[index]["duplicates"].append(label(path))
+            if not screen:
+                continue
+            other_units = comparison_units(data)
+            if not other_units:
+                continue
+            for index, units in item_units.items():
+                if index in identical_to:
+                    continue
+                found = similarity_entry(label(path), units, other_units)
+                if found:
+                    item_reports[index]["similar"].append(found)
+    for entry in item_reports:
+        entry["class"] = item_class(entry)
     return {
         "hub": str(hub),
         "routing_required": settings["required"],
         "rules": rules_info,
         "references": references,
+        "target": target,
+        "shared_rules": [
+            {"id": r["id"], "wikis": r["wikis"], "sha256": len(r["sha256"]), "files": len(r["files"])}
+            for r in sharing
+        ],
         "status": "blocked" if blockers else "ok",
         "blockers": blockers,
         "items": item_reports,
@@ -6469,7 +6773,7 @@ def route_preflight_report(hub: Path, items: list[Path]) -> dict[str, Any]:
 def run_route_preflight(args: argparse.Namespace) -> int:
     hub = resolve_hub(args)
     items = [expand_leading_tilde(str(item)) for item in args.items]
-    report = route_preflight_report(hub, items)
+    report = route_preflight_report(hub, items, args.target)
     print(json.dumps(report, indent=2, ensure_ascii=False))
     return ROUTE_BLOCKED_EXIT if report["status"] == "blocked" else 0
 
@@ -6518,17 +6822,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     route = subparsers.add_parser(
         "route-preflight",
-        help="Check routing rules and find byte-identical duplicates before ingest.",
+        help="Check routing rules, exact duplicates, shared copies and similar files before ingest.",
         description=(
             "Deterministic routing preflight for ingest. Verifies the hub routing "
-            "rules file and every file it references, and reports byte-identical "
-            "copies of each ITEM anywhere under HUB/topics/. Prints paths and "
-            "hashes only. Exits 3 when routing is blocked; any other non-zero "
+            "rules file and every file it references, reports byte-identical "
+            "copies of each ITEM anywhere under HUB/topics/ (separating copies a "
+            "routing-shared rule allows from unapproved duplicates), and screens "
+            "text items for similar files under topic raw/ and inbox/ folders. "
+            "Prints paths, hashes and counts only. Exits 3 when routing is "
+            "blocked; any other non-zero "
             "exit means the preflight itself failed and must also be treated as blocked."
         ),
     )
-    route.add_argument("items", nargs="*", help="Inbox files about to be ingested.")
+    route.add_argument("items", nargs="*", help="Inbox or staged files about to be ingested.")
     route.add_argument("--hub", help="Override hub path.")
+    route.add_argument(
+        "--target",
+        help=(
+            "Topic wiki the items are meant for. Needed before a byte-identical copy "
+            "that a routing-shared rule allows can be accepted as deliberate sharing."
+        ),
+    )
     route.set_defaults(func=run_route_preflight)
 
     archive = subparsers.add_parser(

@@ -1,7 +1,7 @@
 ---
 description: "Find, catalog, deduplicate, and optionally inventory bounded sets of artifacts, examples, resources, memes, tools, entities, media, or other collectible things."
 argument-hint: "\"<things to collect>\" [--type <kind>] [--scale tiny|small|medium|large|huge] [--limit <N>] [--media archive|thumbnail|reference] [--inventory preview|none|corpus|records] [--ingest-sources] [--dry-run] [--wiki <name>] [--local] [--include-archived]"
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), Bash(mkdir:*), Bash(curl:*), Bash(shasum:*), Bash(file:*), Bash(stat:*), WebSearch, WebFetch, Agent
+allowed-tools: Read, Write, Edit, Glob, Grep, Bash(ls:*), Bash(wc:*), Bash(date:*), Bash(mkdir:*), Bash(curl:*), Bash(shasum:*), Bash(file:*), Bash(stat:*), Bash(python3:*), WebSearch, WebFetch, Agent
 ---
 
 ## Your task
@@ -318,7 +318,10 @@ artifact inside that broader topic.
 11. **Optional raw ingestion**
     If `--ingest-sources` is set, ingest only source pages whose text materially
     supports the wiki. Do not ingest every candidate row by default, and do not
-    copy binary assets into raw sources.
+    copy binary assets into raw sources. If the target is the hub or a topic
+    under it and hub routing is active, first run
+    `python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki" route-preflight --hub "$HUB" --target <wiki>`;
+    exit 3, any other failure, or output that is not JSON → ingest nothing.
 
 ## Item schema example
 

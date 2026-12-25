@@ -69,6 +69,61 @@ Use `--adapter` if supplied. Otherwise:
 
 Never recursively crawl HTML pages as a collection import. Use structured upstream APIs, repository files, official dumps, dataset rows, or CDX inventories.
 
+## Routing gate (same preflight as `/wiki:ingest`)
+
+Applies whenever the target is the hub or a topic wiki under it and routing
+is active (`HUB/routing.md` exists or `wikis.json` has
+`"routing": {"required": true}`). It does not apply to `--local`. Follow
+"Hub routing rules", "Scope guard and review table" and the preflight
+`class` table in `commands/ingest.md`; this section only adds the staging
+steps a collection needs.
+
+1. **Before fetching**, run the preflight on the local source file(s), if
+   any (a CSV/JSON export, a dump file, files from a local repo):
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki" route-preflight --hub "$HUB" --target <wiki> <local source files…>
+   ```
+   For a remote source with no local file, run it with `--target` and no
+   items, which still checks the rules. Exit 3, any other failure, or output
+   that is not JSON → **stop and write nothing**. Decide the owning wiki for
+   the whole collection by the routing rules, not by file names, tags,
+   surnames or places. If the collection mixes owners (for example one
+   export holding conversations about different people), say so and ask
+   before writing; do not split it by guesswork.
+2. **Stage the children.** Write every child source (with its frontmatter)
+   to `<wiki>/.wiki-staging/<collection-slug>/`, not to `raw/`. The preflight
+   never treats `.wiki-*` folders as existing copies, so staged files do
+   not match each other's future locations.
+3. **Preflight the staged children**:
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki" route-preflight --hub "$HUB" --target <wiki> <wiki>/.wiki-staging/<collection-slug>/*
+   ```
+   Pass the files in batches if the argument list is too long; every batch
+   must pass. Same stop rule as step 1.
+4. **Review table.** Show one row per child whose `class` is not `new`
+   (and a single count line for the `new` ones), plus any child the routing
+   rules leave unclear. `duplicate` and `possible-duplicate` children are
+   held: default `leave`. `related` children are not duplicates; keep them
+   and add `related_sources:` to their frontmatter. `shared-allowed`
+   children get `shared_rule:` and `shared_with:` as in `/wiki:ingest`.
+   Ask once for the whole table.
+5. **Commit.** Move (not copy) each approved child from staging to its raw
+   folder. Never overwrite an existing raw file: if the name is taken, stop
+   and ask. Leave held children in staging and list their paths in the
+   report so nothing is lost; never delete a held child or the source
+   export. Remove the staging folder only once it is empty.
+6. Log the gate: `preflight: N new, R related, S shared-allowed, D held
+   (duplicate/possible-duplicate), U unclear` in the target `log.md`.
+
+`--dry-run` writes nothing to the wiki: it stages children in a temporary
+folder outside the hub (for example from `mktemp -d`), runs steps 1, 3 and 4
+against it, shows the table, then deletes only that temporary folder.
+
+What code enforces and what it does not: the helper decides blocked
+routing, exact duplicates, approved shared copies and the similarity
+classes. Staging, running the helper, holding the rows it flags and
+applying the routing rules depend on the agent following this section.
+
 ## Shared collection flow
 
 1. Derive a stable collection slug from the upstream name, e.g. `bitcoin-bips`, `bitcoin-wiki`.
@@ -77,7 +132,7 @@ Never recursively crawl HTML pages as a collection import. Use structured upstre
 4. If more than 500 child sources would be written and the user did not explicitly provide `--limit`, show the count and ask for confirmation before writing.
 5. For each child item, skip it if a raw source already has the same `collection`, `upstream_id`, and `revision`/`sha`. If the upstream item changed, write a new immutable raw source; do not overwrite the old one.
 6. Write one manifest source to `raw/repos/` with `tags: [collection, collection-manifest, <adapter>]`.
-7. Write child sources to `raw/articles/` unless the adapter-specific rule says otherwise. `csv-messages` usually writes children to `raw/notes/`. Git `--manifest-only` writes no children.
+7. Write child sources to `raw/articles/` unless the adapter-specific rule says otherwise (through the staging folder and preflight above when the routing gate applies). `csv-messages` usually writes children to `raw/notes/`. Git `--manifest-only` writes no children.
 8. Rebuild affected raw indexes from frontmatter after the batch. Do not hand-edit hundreds of table rows one by one.
 9. Append to `log.md`:
    ```

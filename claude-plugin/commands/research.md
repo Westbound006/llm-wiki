@@ -596,6 +596,13 @@ In **retardmax mode**: lower the rejection threshold (accept Medium and above wi
 
 #### Phase 3: Ingest
 
+**Routing gate:** if the target wiki is the hub or a topic under it and hub
+routing is active (`HUB/routing.md` exists or `wikis.json` requires it), run
+`python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki" route-preflight --hub "$HUB" --target <wiki>`
+once before writing. Exit 3, any other failure, or output that is not JSON →
+stop and ingest nothing. Web pages are not files, so this checks the rules
+only; the provenance ledger catches repeated URLs.
+
 For each high-quality source (up to --sources count, ranked by quality score):
 
 1. Write to `raw/{type}/YYYY-MM-DD-slug.md` with proper frontmatter (title, source URL, type, tags, summary)
