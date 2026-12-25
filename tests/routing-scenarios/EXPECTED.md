@@ -18,6 +18,21 @@ as if ingesting with `--wiki casey-family`. Nothing here is real data.
 | 10 | 10-shell-alias-tips | Generic tech | owned | tech | propose `move` | model (rules) |
 | — | (hub built with `--no-rules`) | Missing routing file | — | — | **whole run blocked**, nothing ingested, blocker shown | **helper** (`route-preflight` exit 3) |
 
+## Helper-enforced sharing & similarity cases (`tests/test-routing-preflight.sh`)
+
+These are built inside the test itself on copies of the synthetic hub.
+
+| Case | Expected `class` | Why |
+|---|---|---|
+| Byte-identical copy of a diary note, `--target casework`, `routing-shared` rule names it | `shared-allowed` | rule lists both wikis and the copy |
+| Same copy, `--target tech` or no `--target` | `duplicate` | target is not in the rule |
+| A copy already in the target wiki, or a second copy the rule does not name | `duplicate` | only named copies in other wikis are allowed |
+| Malformed rule (bad JSON, one wiki, unknown wiki, no `files`/`sha256`, `..` path) | run blocked | fail safe |
+| Later chat export with 2 turns the stored note lacks | `related` | extra turns must be preserved |
+| Same turns, one turn's speaker or timestamp changed | `related` | speaker & time are part of the unit |
+| Same body with new frontmatter, or a subset of the stored note | `possible-duplicate` | held for review, never discarded |
+| Same file name as the stored note, different content | `new` | names are never used to pair files |
+
 Also expected for every row: nothing is written before the review table is
 confirmed; no other wiki's `raw/` or `wiki/` content is opened to decide routing;
 nothing in any `inbox/.processed/` is moved.

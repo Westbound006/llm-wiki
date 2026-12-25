@@ -150,16 +150,77 @@ applies only when the file exists.
 **Preflight (enforced by the helper, run before reading any item):**
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki" route-preflight --hub "$HUB" <inbox files…>
+python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki" route-preflight --hub "$HUB" --target <wiki> <inbox files…>
 ```
 
-It checks that `wikis.json` is valid, that the rules file (if present, or if
-required) is a readable, non-empty file, that every file the rules reference is
-readable, and that each item is readable; and it lists byte-identical copies of
-each item anywhere under `HUB/topics/` and within the same batch. It prints
-paths and hashes only, never content; for topics listed in
+Pass `--target` with the wiki the items are meant for (the `--wiki` value, or
+the owning wiki once routing has decided it; rerun the preflight for that
+wiki before ingesting if it changed). It checks that `wikis.json` is valid,
+that the rules file (if present, or if required) is a readable, non-empty
+file, that every file the rules reference is readable, that any
+`routing-shared` rules are well formed, and that each item is readable. It
+then gives every item a `class`:
+
+| `class` | Meaning | What happens |
+|---|---|---|
+| `duplicate` | A byte-identical copy exists under `HUB/topics/` (or in the same batch) and no sharing rule allows it next to `--target` | Not ingested; review table default `leave` |
+| `possible-duplicate` | Not byte-identical, but every text unit of the item is already in an existing raw or inbox file (same text with new frontmatter, or a subset) | Not ingested; review table default `leave`; never deleted or archived on this signal alone |
+| `shared-allowed` | Its only identical copies are ones a `routing-shared` rule allows alongside `--target` | May be ingested into `--target`; record it as deliberate sharing (below) |
+| `related` | Overlaps an existing file but has units the existing file lacks (`units_only_in_item` > 0) | Not a duplicate: preserve it. Ingest normally if routing allows, and record the overlap (below) |
+| `new` | None of the above | Normal routing |
+
+Each item also says whether it was `screened` for similarity. Items that
+could not be screened (binary, not UTF-8 or UTF-16 text, or over 5 MB) show
+`"screened": false` and a `not_screened_reason`; put that reason in the
+review table, because a `new` class for them means only "no exact copy".
+For large batches pass the paths with `--items-from <file>` (one path per
+line) so every item is compared with every other in one run.
+
+It prints paths, hashes and counts only, never content; for topics listed in
 `"routing": {"sensitive": [...]}` it withholds file names and shows only the
 topic and folder.
+
+**Similarity is a screening signal, not proof.** The screen compares text in
+turn or paragraph units (frontmatter removed, case and spacing normalised; a
+line starting with a timestamp, `Speaker:` label or heading starts a new
+unit, so speaker and timestamp stay part of the unit). It never pairs files
+by name. A changed speaker, timestamp or wording makes a unit differ, so the
+item counts as `related`, never as a duplicate. Treat each `similar` entry
+as a reason to look, and keep differences in timestamps, speakers,
+attachments and source metadata. Never discard a later export because it
+resembles an earlier one, and record the basis for every duplicate decision
+in the log.
+
+**Sharing a note between wikis on purpose.** The owner allows specific
+copies in several wikis with a fenced block in `routing.md`:
+
+````markdown
+```routing-shared
+[
+  {"id": "practitioner-letters",
+   "wikis": ["diary", "casework"],
+   "files": ["raw/notes/*-practitioner-letter.md"],
+   "sha256": []}
+]
+```
+````
+
+The fence must start at the beginning of a line as ```` ```routing-shared ````
+and close with ```` ``` ```` on its own line; any other `routing-shared`
+fence blocks routing. `wikis` names two or more topics from `wikis.json`.
+`files` holds topic-relative paths or globs that name the existing copies
+(`*` matches within one folder level only, and the file-name part may not be
+wildcards alone, so `raw/*/*` is refused), `sha256` holds
+exact file hashes, and a rule needs at least one of the two. A copy is
+accepted only when it is byte-identical, sits in one of the rule's wikis,
+`--target` is another of them, and the rule names that copy. Every other
+identical copy is still a duplicate. A malformed block blocks routing. When
+a `shared-allowed` item is ingested, add `shared_rule: <id>` and
+`shared_with: [<wiki>, …]` to its raw frontmatter and log
+`shared copy (rule <id>)` in the target wiki's `log.md`. For a `related`
+item, add `related_sources:` with the paths the preflight listed (names
+withheld for sensitive topics stay withheld) and mention the overlap
+counts in the log.
 
 - Exit code **3** / `"status": "blocked"` → **stop. Ingest nothing**, show the
   blockers, and ask the owner to fix them. Never fall back to guessing from
@@ -167,16 +228,18 @@ topic and folder.
 - **Any other failure of the preflight itself** (helper missing, Python
   missing, a traceback, a non-zero exit other than 3, or output that is not
   JSON) → treat exactly as blocked.
-- An item with `duplicates` → **do not ingest it**. List it in the review
-  table with the duplicate locations, default choice `leave`.
+- An item whose `class` is `duplicate` or `possible-duplicate` → **do not
+  ingest it**. List it in the review table with the locations and the
+  preflight's verdict, default choice `leave`.
 
 What the preflight does **not** check (so the model must still apply the
 rules): references written other than as `~/…` or absolute paths (wrap paths
 containing spaces in backticks); whether the rules are complete or consistent;
-near-duplicates (a raw file that ingest rewrote with new frontmatter does not
-match its original byte-for-byte; the provenance ledger in step 2 of "For all
-sources" covers URL duplicates); and URL or freeform-text items, which are not
-files.
+whether two similar files are really the same evidence (the unit screen
+only flags candidates; binary files such as PDFs and images get only the
+byte-identical check; the provenance ledger in step 2 of "For all sources"
+covers URL duplicates); whether the owner's `routing-shared` rules are the
+right ones; and URL or freeform-text items, which are not files.
 
 **Applying the rules (followed by the model, not enforced by code):**
 
@@ -202,7 +265,7 @@ It does not apply to `--local` (a single project-local wiki with no hub
 routing).
 Before writing anything, show one table:
 `| # | Title | Requested wiki | → Owning wiki | Class | Reason |`, where Class
-is owned / shared / unclear / duplicate. Then ask once, accepting one answer
+is owned / shared / unclear / duplicate / possible-duplicate / related. Then ask once, accepting one answer
 for all rows or a choice per row number:
 
 - `ingest` — ingest the row into its owning wiki. For `shared`, ingest into
@@ -210,6 +273,7 @@ for all rows or a choice per row number:
   owner which allowed wiki to use. Not offered for `unclear` or `duplicate`
   rows until the owner names the target wiki; a duplicate then still goes
   through the provenance duplicate prompt in "For all sources" step 2.
+  `possible-duplicate` rows are treated like `duplicate` rows.
 - `move` — for an inbox file only: MOVE (not copy) it byte-for-byte into the
   owning wiki's `inbox/`, keeping its filename, and log the move in both wikis'
   `log.md`. If that name already exists there, stop and ask instead of
@@ -226,7 +290,7 @@ is still shown and a single `y` confirms.
 Without a rules file and without `routing.required`, routing falls back to the
 `config.md` scopes described below.
 
-#### Known limitations (recorded 2026-12-13, v1.0.14; not yet addressed)
+#### Known limitations (recorded 2026-12-13, updated 2026-12-26)
 
 - `wikis.json` that is valid JSON but has the wrong top-level structure (for
   example a list instead of an object) may pass registry validation, so a
@@ -234,14 +298,19 @@ Without a rules file and without `routing.required`, routing falls back to the
 - Existing files under `HUB/topics/` that cannot be read are skipped silently
   during duplicate scanning, so a duplicate stored in an unreadable file is not
   reported.
-- Sensitive file-name withholding is not applied on every duplicate-reporting
-  path: same-batch duplicates report the other item's full path even when that
-  item sits in a topic listed as `sensitive`.
-- Legitimately shared documents (for example records the owner keeps in two
-  topics on purpose) are reported as duplicates and held back; there is no
-  explicit duplicate exception yet, so the owner must name the target.
-- Other ingestion entry points, including `/wiki:ingest-collection`, do not yet
-  run the preflight or the review table.
+- Same-batch items outside the hub are reported by their full path; items
+  inside a `sensitive` topic, including archived ones, have their names
+  withheld.
+- A shared copy is accepted only when the owner has written a
+  `routing-shared` rule naming it. Prose in `routing.md` that says records may
+  be shared is read by the model but not enforced by the helper.
+- `/wiki:ingest-collection` runs the preflight on staged children (see that
+  command). `/wiki:research` and `/wiki:collect --ingest-sources` fetch web
+  pages, so they run only the rules check. `/wiki:session promote`,
+  `/wiki:feedback promote` and `/wiki:ll` write notes the agent wrote to a
+  topic the user names, and do not run the preflight.
+- The similarity screen reads every raw and inbox text file under
+  `HUB/topics/` (files over 5 MB are skipped), so very large hubs are slower.
 - Running the preflight and respecting its result depends on the agent
   following these instructions; nothing outside the agent forces it.
 
