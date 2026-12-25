@@ -96,10 +96,13 @@ steps a collection needs.
    not match each other's future locations.
 3. **Preflight the staged children**:
    ```bash
-   python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki" route-preflight --hub "$HUB" --target <wiki> <wiki>/.wiki-staging/<collection-slug>/*
+   find <wiki>/.wiki-staging/<collection-slug> -type f > <list-file>
+   python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki" route-preflight --hub "$HUB" --target <wiki> --items-from <list-file>
    ```
-   Pass the files in batches if the argument list is too long; every batch
-   must pass. Same stop rule as step 1.
+   Use one run for the whole collection, so identical or overlapping
+   children are compared with each other, not only with existing files.
+   Same stop rule as step 1. Children with `"screened": false` go in the
+   review table with their reason.
 4. **Review table.** Show one row per child whose `class` is not `new`
    (and a single count line for the `new` ones), plus any child the routing
    rules leave unclear. `duplicate` and `possible-duplicate` children are

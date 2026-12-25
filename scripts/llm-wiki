@@ -6360,8 +6360,10 @@ def readable_regular_file(path: Path) -> tuple[bool, str]:
     return True, ""
 
 
-SHARED_BLOCK_RE = re.compile(r"^```routing-shared[ \t]*\n(.*?)^```[ \t]*$", re.M | re.S)
-FRONTMATTER_STRIP_RE = re.compile(r"\A\ufeff?---[ \t]*\n.*?\n---[ \t]*(?:\n|\Z)", re.S)
+SHARED_BLOCK_RE = re.compile(r"^```[ \t]*routing-shared[ \t]*\n(.*?)^```[ \t]*$", re.M | re.S)
+SHARED_FENCE_RE = re.compile(r"^[ \t]*(?:`{3,}|~{3,})[ \t]*routing-shared\b", re.M)
+FRONTMATTER_RE = re.compile(r"\A\ufeff?---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.S)
+YAML_LINE_RE = re.compile(r"^(?:[A-Za-z_][\w.-]*[ \t]*:(?:[ \t].*)?|[ \t]+\S.*|-[ \t].*|#.*)$")
 # A line that starts a new conversational turn: a timestamp, a "Speaker:" label,
 # a bold speaker label, a bracketed tag, or a markdown heading.
 TURN_START_RE = re.compile(
@@ -6376,7 +6378,6 @@ TURN_START_RE = re.compile(
 )
 SIMILARITY_SUFFIXES = {".md", ".markdown", ".txt", ".csv", ".tsv", ".json", ".jsonl", ".html", ".htm", ".xml"}
 SIMILARITY_MAX_BYTES = 5 * 1024 * 1024
-SIMILARITY_MIN_UNIT_CHARS = 12
 SIMILARITY_REPORT_RATIO = 0.5
 
 
@@ -6392,7 +6393,13 @@ def shared_rules(rules_text: str, wiki_names: set[str]) -> tuple[list[dict[str, 
     rules: list[dict[str, Any]] = []
     blockers: list[str] = []
     seen_ids: set[str] = set()
-    for block in SHARED_BLOCK_RE.finditer(rules_text):
+    blocks = list(SHARED_BLOCK_RE.finditer(rules_text))
+    if len(SHARED_FENCE_RE.findall(rules_text)) != len(blocks):
+        blockers.append(
+            "routing.md has a routing-shared block that could not be read; use an unindented "
+            "```routing-shared fence closed by ``` on its own line."
+        )
+    for block in blocks:
         try:
             data = json.loads(block.group(1))
         except json.JSONDecodeError as exc:
@@ -6436,12 +6443,16 @@ def shared_rules(rules_text: str, wiki_names: set[str]) -> tuple[list[dict[str, 
                 blockers.append(f"{where} \"sha256\" must be a list of 64-character hex digests.")
                 continue
             if not isinstance(files, list) or not all(
-                isinstance(f, str) and f.strip() and not f.startswith("/") and ".." not in Path(f).parts
+                isinstance(f, str)
+                and f.strip()
+                and not f.startswith("/")
+                and ".." not in f.split("/")
+                and f.split("/")[-1].strip("*?") != ""
                 for f in files
             ):
                 blockers.append(
                     f"{where} \"files\" must be a list of topic-relative paths or globs "
-                    "(for example raw/records/*.md)."
+                    "whose file-name part is not only wildcards (for example raw/records/*-letter.md)."
                 )
                 continue
             if not hashes and not files:
@@ -6458,6 +6469,47 @@ def shared_rules(rules_text: str, wiki_names: set[str]) -> tuple[list[dict[str, 
     return rules, blockers
 
 
+def path_glob_match(rel: str, pattern: str) -> bool:
+    """Glob match one path segment at a time, so `*` never crosses `/`."""
+    rel_parts = rel.split("/")
+    pat_parts = pattern.split("/")
+    return len(rel_parts) == len(pat_parts) and all(
+        fnmatch.fnmatchcase(r, p) for r, p in zip(rel_parts, pat_parts)
+    )
+
+
+def decode_text(data: bytes) -> str | None:
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            return data.decode("utf-16")
+        except UnicodeDecodeError:
+            return None
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
+
+
+FRONTMATTER_KEYS = {"title", "source", "type", "ingested", "tags", "summary", "date", "created", "updated"}
+
+
+def strip_frontmatter(text: str) -> str:
+    """Drop a leading frontmatter block only when it is clearly wiki frontmatter.
+
+    Every line must look like YAML and at least one top-level key must be a
+    usual frontmatter key, so an export whose first turns sit between `---`
+    lines ("Speaker: text" also looks like YAML) keeps those turns.
+    """
+    match = FRONTMATTER_RE.match(text)
+    if not match:
+        return text
+    lines = [line for line in match.group(1).split("\n") if line.strip()]
+    keys = {line.split(":", 1)[0].strip() for line in lines if not line[:1].isspace() and ":" in line}
+    if lines and all(YAML_LINE_RE.match(line) for line in lines) and keys & FRONTMATTER_KEYS:
+        return text[match.end():]
+    return text
+
+
 def shared_rule_for(
     rules: list[dict[str, Any]], target: str | None, copy_topic: str, copy_rel: str, digest: str
 ) -> str | None:
@@ -6469,7 +6521,7 @@ def shared_rule_for(
             continue
         if digest in rule["sha256"]:
             return rule["id"]
-        if any(fnmatch.fnmatchcase(copy_rel, pattern) for pattern in rule["files"]):
+        if any(path_glob_match(copy_rel, pattern) for pattern in rule["files"]):
             return rule["id"]
     return None
 
@@ -6482,11 +6534,10 @@ def comparison_units(data: bytes) -> list[str] | None:
     wherever a line looks like the start of a new turn, so a speaker label or
     timestamp stays part of the unit it introduces.
     """
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError:
+    text = decode_text(data)
+    if text is None:
         return None
-    text = FRONTMATTER_STRIP_RE.sub("", text, count=1)
+    text = strip_frontmatter(text)
     text = unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n")
     units: list[str] = []
     current: list[str] = []
@@ -6494,7 +6545,7 @@ def comparison_units(data: bytes) -> list[str] | None:
     def flush() -> None:
         if current:
             unit = " ".join(" ".join(current).split()).casefold()
-            if len(unit) >= SIMILARITY_MIN_UNIT_CHARS and set(unit) - set("-=*_#>|: "):
+            if set(unit) - set("-=*_#>|: "):
                 units.append(unit)
             current.clear()
 
@@ -6507,14 +6558,6 @@ def comparison_units(data: bytes) -> list[str] | None:
         current.append(line.strip())
     flush()
     return units
-
-
-def unit_counts(units: list[str]) -> dict[str, int]:
-    counts: dict[str, int] = {}
-    for unit in units:
-        key = hashlib.sha256(unit.encode("utf-8")).hexdigest()
-        counts[key] = counts.get(key, 0) + 1
-    return counts
 
 
 def ordered_keys(units: list[str]) -> list[str]:
@@ -6538,20 +6581,31 @@ def same_order(item_keys: list[str], other_keys: list[str]) -> bool:
     return firsts(a) == firsts(b)
 
 
+def unit_profile(units: list[str]) -> dict[str, Any]:
+    keys = ordered_keys(units)
+    counts: dict[str, int] = {}
+    for key in keys:
+        counts[key] = counts.get(key, 0) + 1
+    return {"keys": keys, "counts": counts, "n": len(keys)}
+
+
 def similarity_entry(
-    location: str, item_units: list[str], other_units: list[str]
+    location: str, item: dict[str, Any], other: dict[str, Any]
 ) -> dict[str, Any] | None:
-    item_c = unit_counts(item_units)
-    other_c = unit_counts(other_units)
-    shared = sum(min(n, other_c.get(k, 0)) for k, n in item_c.items())
+    item_c = item["counts"]
+    other_c = other["counts"]
+    if len(item_c) > len(other_c):
+        shared = sum(min(n, item_c.get(k, 0)) for k, n in other_c.items())
+    else:
+        shared = sum(min(n, other_c.get(k, 0)) for k, n in item_c.items())
     if not shared:
         return None
-    n_item, n_other = len(item_units), len(other_units)
+    n_item, n_other = item["n"], other["n"]
     if shared / n_item < SIMILARITY_REPORT_RATIO and shared / n_other < SIMILARITY_REPORT_RATIO:
         return None
     item_only = n_item - shared
     other_only = n_other - shared
-    order_ok = same_order(ordered_keys(item_units), ordered_keys(other_units))
+    order_ok = same_order(item["keys"], other["keys"])
     if item_only:
         verdict = "related"
     elif other_only:
@@ -6654,10 +6708,19 @@ def route_preflight_report(
             try:
                 entry["sha256"] = file_sha256(item)
                 entry["size"] = item.stat().st_size
-                if entry["size"] <= SIMILARITY_MAX_BYTES:
+                if entry["size"] > SIMILARITY_MAX_BYTES:
+                    entry["screened"] = False
+                    entry["not_screened_reason"] = "larger than 5 MB"
+                else:
                     units = comparison_units(item.read_bytes())
                     if units:
-                        item_units[index] = units
+                        item_units[index] = unit_profile(units)
+                        entry["screened"] = True
+                    else:
+                        entry["screened"] = False
+                        entry["not_screened_reason"] = (
+                            "not UTF-8 or UTF-16 text" if units is None else "no text units"
+                        )
             except OSError as exc:
                 entry["problem"] = f"unreadable ({exc.strerror or exc})"
                 blockers.append(f"Item is unreadable: {item}.")
@@ -6671,17 +6734,25 @@ def route_preflight_report(
     def label(path: Path) -> str:
         rel = path.relative_to(hub)
         parts = rel.parts
-        if len(parts) >= 2 and parts[0] == "topics" and parts[1] in sensitive:
-            area = "/".join(parts[2:-1]) or "."
-            return f"topics/{parts[1]}/{area}/<name withheld: sensitive topic>"
+        lead = 3 if len(parts) >= 3 and parts[:2] == ("topics", ".archive") else 2
+        if len(parts) > lead and parts[0] == "topics" and parts[lead - 1] in sensitive:
+            area = "/".join(parts[lead:-1]) or "."
+            return f"{'/'.join(parts[:lead])}/{area}/<name withheld: sensitive topic>"
         return rel.as_posix()
+
+    def batch_label(path: Path) -> str:
+        try:
+            inside = path.resolve().relative_to(hub.resolve())
+        except (OSError, ValueError):
+            return f"same batch: {path}"
+        return f"same batch: {label(hub / inside)}"
 
     # Identical and similar items within the same batch.
     for indexes in wanted.values():
         for pos, i in enumerate(indexes):
             for j in indexes[pos + 1:]:
                 if item_reports[i]["sha256"] == item_reports[j]["sha256"]:
-                    item_reports[j]["duplicates"].append(f"same batch: {items[i]}")
+                    item_reports[j]["duplicates"].append(batch_label(items[i]))
     identical_pairs = {
         (i, j)
         for indexes in wanted.values()
@@ -6693,7 +6764,7 @@ def route_preflight_report(
         for i in sorted(item_units):
             if i >= j or (i, j) in identical_pairs:
                 continue
-            found = similarity_entry(f"same batch: {items[i]}", item_units[j], item_units[i])
+            found = similarity_entry(batch_label(items[i]), item_units[j], item_units[i])
             if found:
                 item_reports[j]["similar"].append(found)
 
@@ -6746,10 +6817,11 @@ def route_preflight_report(
             other_units = comparison_units(data)
             if not other_units:
                 continue
+            other_profile = unit_profile(other_units)
             for index, units in item_units.items():
                 if index in identical_to:
                     continue
-                found = similarity_entry(label(path), units, other_units)
+                found = similarity_entry(label(path), units, other_profile)
                 if found:
                     item_reports[index]["similar"].append(found)
     for entry in item_reports:
@@ -6772,9 +6844,20 @@ def route_preflight_report(
 
 def run_route_preflight(args: argparse.Namespace) -> int:
     hub = resolve_hub(args)
-    items = [expand_leading_tilde(str(item)) for item in args.items]
+    raw_items = list(args.items)
+    if args.items_from:
+        try:
+            listed = Path(expand_leading_tilde(args.items_from)).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            print(json.dumps({"status": "blocked", "blockers": [f"--items-from is unreadable: {exc}"]}))
+            return ROUTE_BLOCKED_EXIT
+        raw_items.extend(line for line in listed.splitlines() if line.strip())
+    items = [expand_leading_tilde(str(item)) for item in raw_items]
     report = route_preflight_report(hub, items, args.target)
-    print(json.dumps(report, indent=2, ensure_ascii=False))
+    try:
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+    except UnicodeEncodeError:
+        print(json.dumps(report, indent=2, ensure_ascii=True))
     return ROUTE_BLOCKED_EXIT if report["status"] == "blocked" else 0
 
 
@@ -6836,6 +6919,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     route.add_argument("items", nargs="*", help="Inbox or staged files about to be ingested.")
     route.add_argument("--hub", help="Override hub path.")
+    route.add_argument(
+        "--items-from",
+        help="File listing more items, one path per line (use for large batches so all are compared together).",
+    )
     route.add_argument(
         "--target",
         help=(

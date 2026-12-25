@@ -169,6 +169,13 @@ then gives every item a `class`:
 | `related` | Overlaps an existing file but has units the existing file lacks (`units_only_in_item` > 0) | Not a duplicate: preserve it. Ingest normally if routing allows, and record the overlap (below) |
 | `new` | None of the above | Normal routing |
 
+Each item also says whether it was `screened` for similarity. Items that
+could not be screened (binary, not UTF-8 or UTF-16 text, or over 5 MB) show
+`"screened": false` and a `not_screened_reason`; put that reason in the
+review table, because a `new` class for them means only "no exact copy".
+For large batches pass the paths with `--items-from <file>` (one path per
+line) so every item is compared with every other in one run.
+
 It prints paths, hashes and counts only, never content; for topics listed in
 `"routing": {"sensitive": [...]}` it withholds file names and shows only the
 topic and folder.
@@ -198,8 +205,12 @@ copies in several wikis with a fenced block in `routing.md`:
 ```
 ````
 
-`wikis` names two or more topics from `wikis.json`. `files` holds
-topic-relative paths or globs that name the existing copies, `sha256` holds
+The fence must start at the beginning of a line as ```` ```routing-shared ````
+and close with ```` ``` ```` on its own line; any other `routing-shared`
+fence blocks routing. `wikis` names two or more topics from `wikis.json`.
+`files` holds topic-relative paths or globs that name the existing copies
+(`*` matches within one folder level only, and the file-name part may not be
+wildcards alone, so `raw/*/*` is refused), `sha256` holds
 exact file hashes, and a rule needs at least one of the two. A copy is
 accepted only when it is byte-identical, sits in one of the rule's wikis,
 `--target` is another of them, and the rule names that copy. Every other
@@ -287,9 +298,9 @@ Without a rules file and without `routing.required`, routing falls back to the
 - Existing files under `HUB/topics/` that cannot be read are skipped silently
   during duplicate scanning, so a duplicate stored in an unreadable file is not
   reported.
-- Sensitive file-name withholding is not applied on every duplicate-reporting
-  path: same-batch duplicates report the other item's full path even when that
-  item sits in a topic listed as `sensitive`.
+- Same-batch items outside the hub are reported by their full path; items
+  inside a `sensitive` topic, including archived ones, have their names
+  withheld.
 - A shared copy is accepted only when the owner has written a
   `routing-shared` rule naming it. Prose in `routing.md` that says records may
   be shared is read by the model but not enforced by the helper.

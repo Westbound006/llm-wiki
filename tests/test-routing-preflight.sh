@@ -182,5 +182,52 @@ set +e; o="$("$CLI" route-preflight --hub "$s3" --target general "$IN3/later-exp
 if grep -q 'topics/diary/raw/notes/<name withheld: sensitive topic>' <<<"$o" && ! grep -q 'private-chat' <<<"$o"; then
   ok "similar files in sensitive topics have their names withheld"; else no "similar files in sensitive topics have their names withheld" "$o"; fi
 
+
+# ---- Review hardening ----
+s4="$tmp/s4"; "$BUILD" "$s4" >/dev/null
+R4="$s4/topics/general/raw/notes"; I4="$s4/topics/general/inbox"
+printf 'Alice: the first synthetic long message here\n\nBob: yes\n' > "$R4/short-chat.md"
+printf 'Alice: the first synthetic long message here\n\nBob: no\n' > "$I4/short-changed.txt"
+printf 'Alice: the first synthetic long message here\n\nBob: yes\n\nAlice: STOP\n' > "$I4/short-extra.txt"
+printf -- '---\nAlice: a brand new synthetic opening turn\n\nBob: another new turn in the export\n---\nAlice: the first synthetic long message here\n\nBob: yes\n' > "$I4/dash-turns.txt"
+printf 'Alice: the first synthetic long message here\n\nBob: yes\n\nAlice: one more turn\n' | iconv -f UTF-8 -t UTF-16 > "$I4/utf16.txt"
+head -c 64 /dev/urandom > "$I4/binary.bin"
+set +e; o="$("$CLI" route-preflight --hub "$s4" --target general "$I4/short-changed.txt" "$I4/short-extra.txt" "$I4/dash-turns.txt" "$I4/utf16.txt" "$I4/binary.bin")"; set -e
+if python3 -c '
+import json,sys; d=json.load(sys.stdin); g={i["item"].rsplit("/",1)[1]: i for i in d["items"]}
+for n in ("short-changed.txt","short-extra.txt","dash-turns.txt","utf16.txt"):
+    assert g[n]["class"]=="related", (n, g[n]["class"], g[n]["similar"])
+assert g["utf16.txt"]["screened"] is True
+assert g["binary.bin"]["screened"] is False and g["binary.bin"]["not_screened_reason"]' <<<"$o"; then
+  ok "short turns, dash-fenced turns and UTF-16 exports are screened; unscreened items are marked"; else no "short turns, dash-fenced turns and UTF-16 exports are screened; unscreened items are marked" "$o"; fi
+printf '\n```routing-shared\n[{"id": "all", "wikis": ["diary", "casework"], "files": ["raw/*/*"]}]\n```\n' >> "$s4/routing.md"
+set +e; o="$("$CLI" route-preflight --hub "$s4")"; r=$?; set -e
+if [ "$r" -eq 3 ] && grep -q 'only wildcards' <<<"$o"; then
+  ok "catch-all file globs are rejected"; else no "catch-all file globs are rejected" "$o"; fi
+s5="$tmp/s5"; "$BUILD" "$s5" >/dev/null
+printf '\n  ```routing-shared\n[]\n  ```\n' >> "$s5/routing.md"
+set +e; o="$("$CLI" route-preflight --hub "$s5")"; r=$?; set -e
+if [ "$r" -eq 3 ] && grep -q 'could not be read' <<<"$o"; then
+  ok "an unreadable routing-shared fence blocks routing"; else no "an unreadable routing-shared fence blocks routing" "$o"; fi
+s6="$tmp/s6"; "$BUILD" "$s6" >/dev/null
+printf '\n```routing-shared\n[{"id": "letters", "wikis": ["diary", "casework"], "files": ["raw/notes/*-letter.md"]}]\n```\n' >> "$s6/routing.md"
+printf 'Synthetic letter text, shared.\n' > "$s6/topics/diary/raw/notes/2026-01-01-letter.md"
+cp "$s6/topics/diary/raw/notes/2026-01-01-letter.md" "$s6/topics/casework/inbox/x.md"
+printf 'Synthetic letter text, shared.\n' > "$s6/topics/diary/raw/notes/2026-01-02-other-letter.md"
+set +e; o="$("$CLI" route-preflight --hub "$s6" --target casework "$s6/topics/casework/inbox/x.md")"; set -e
+if [ "$(cls x.md <<<"$o")" = shared-allowed ] && ! grep -q 'other-letter\|2026-01-01-letter' <<<"$o"; then
+  ok "glob segments match one level and every named copy is approved with names withheld"; else no "glob segments match one level and every named copy is approved with names withheld" "$o"; fi
+mkdir -p "$s6/topics/.archive/diary/raw/notes"; printf 'archived secret synthetic\n' > "$s6/topics/.archive/diary/raw/notes/secret-name.md"
+cp "$s6/topics/.archive/diary/raw/notes/secret-name.md" "$s6/topics/casework/inbox/y.md"
+cp "$s6/topics/casework/inbox/y.md" "$s6/topics/diary/inbox/z-batch-name.md"
+set +e; o="$("$CLI" route-preflight --hub "$s6" "$s6/topics/diary/inbox/z-batch-name.md" "$s6/topics/casework/inbox/y.md")"; set -e
+if grep -q 'topics/.archive/diary/raw/notes/<name withheld' <<<"$o" && ! grep -q 'secret-name\|"same batch: [^"]*z-batch-name' <<<"$o"; then
+  ok "archived and same-batch sensitive names are withheld"; else no "archived and same-batch sensitive names are withheld" "$o"; fi
+mkdir -p "$s6/topics/general/.wiki-staging/c"; for n in 1 2; do printf 'Same staged synthetic child body.\n' > "$s6/topics/general/.wiki-staging/c/child-$n.md"; done
+ls "$s6"/topics/general/.wiki-staging/c/* > "$tmp/list.txt"
+set +e; o="$("$CLI" route-preflight --hub "$s6" --target general --items-from "$tmp/list.txt")"; set -e
+if python3 -c 'import json,sys; d=json.load(sys.stdin); c=[i["class"] for i in d["items"]]; assert c==["new","duplicate"], c' <<<"$o"; then
+  ok "--items-from compares a whole staged batch in one run"; else no "--items-from compares a whole staged batch in one run" "$o"; fi
+
 echo "Results: $pass passed, $fail failed, $((pass+fail)) total"
 [ "$fail" -eq 0 ]
