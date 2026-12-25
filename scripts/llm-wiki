@@ -6861,6 +6861,888 @@ def run_route_preflight(args: argparse.Namespace) -> int:
     return ROUTE_BLOCKED_EXIT if report["status"] == "blocked" else 0
 
 
+# ---------------------------------------------------------------------------
+# relocate: find raw notes already ingested into the wrong topic wiki and plan
+# a hash-verified move between topic wikis. The helper never decides
+# ownership (routing.md is owner prose that the agent applies); it reports the
+# evidence a move depends on and builds a transaction bundle rooted at HUB so
+# both wikis change in one approved, journaled operation.
+# ---------------------------------------------------------------------------
+
+RELOCATE_SOURCE_FIELDS = ("source", "origin-source", "origin_source")
+RELOCATE_FIELD_RE = re.compile(
+    r"^(?P<key>source|origin-source|origin_source)(?P<sep>\s*:\s*)(?P<value>.*?)(?P<trail>[ \t]*)$"
+)
+
+
+class RelocateError(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def relocate_topics(hub: Path) -> dict[str, Path]:
+    """Active topic wikis directly under HUB/topics (archives excluded)."""
+    topics = hub / "topics"
+    found: dict[str, Path] = {}
+    if not topics.is_dir():
+        return found
+    for child in sorted(topics.iterdir()):
+        if child.name.startswith(".") or not child.is_dir() or child.is_symlink():
+            continue
+        found[child.name] = child
+    return found
+
+
+def relocate_topic_of(hub: Path, path: Path) -> tuple[str, Path] | None:
+    try:
+        rel = Path(os.path.realpath(path)).relative_to(os.path.realpath(hub / "topics"))
+    except ValueError:
+        return None
+    parts = rel.parts
+    if len(parts) < 2 or parts[0].startswith("."):
+        return None
+    return parts[0], hub / "topics" / parts[0]
+
+
+def relocate_hub_rel(hub: Path, path: Path) -> str:
+    return Path(os.path.realpath(path)).relative_to(os.path.realpath(hub)).as_posix()
+
+
+def relocate_read_exact(path: Path) -> str:
+    """Decode a file without newline translation, so hashes stay byte-exact."""
+    return path.read_bytes().decode("utf-8")
+
+
+def relocate_split(text: str) -> tuple[str | None, str]:
+    """(frontmatter-with-delimiters, body). The body is every byte after the
+    closing '---' marker; it must never change during a relocation. Accepts
+    a UTF-8 BOM and CRLF line endings without normalising them."""
+    match = re.match(r"\ufeff?---[ \t]*\r?\n", text)
+    if not match:
+        return None, text
+    close = re.compile(r"(?m)^---[ \t]*(?=\r?$)").search(text, match.end())
+    if not close:
+        return None, text
+    return text[: close.end()], text[close.end():]
+
+
+def relocate_body_sha(text: str) -> str:
+    return hashlib.sha256(relocate_split(text)[1].encode("utf-8")).hexdigest()
+
+
+def relocate_frontmatter_fields(text: str) -> dict[str, str]:
+    head, _ = relocate_split(text)
+    if head is None:
+        return {}
+    fields: dict[str, str] = {}
+    for line in head.splitlines()[1:-1]:
+        match = re.match(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$", line)
+        if match:
+            fields[match.group(1)] = match.group(2).strip()
+    return fields
+
+
+def relocate_frontmatter_sources(text: str) -> list[str]:
+    head, _ = relocate_split(text)
+    if head is None:
+        return []
+    inner = "\n".join(head.splitlines()[1:-1])
+    value = parse_frontmatter_block(inner).get("sources")
+    return [str(v) for v in value] if isinstance(value, list) else []
+
+
+def relocate_source_kind(ctx: LintContext, note: Path, value: str) -> tuple[str, Path | None]:
+    """Classify a source value: url/sentinel (not a path), absolute, relative."""
+    candidate = raw_source_path_candidate(ctx, note, value)
+    ref = strip_matching_quotes(value.strip())
+    if candidate is None:
+        # A bare relative path with spaces is not an unambiguous path for
+        # lint, but if it names a real file it must still travel correctly.
+        if ref and "://" not in ref and not ref.startswith("~"):
+            for base in (ctx.root, note.parent):
+                probe = base / ref
+                if source_path_exists(probe):
+                    return "relative", probe
+        return "not-a-path", None
+    if ref.lower().startswith("file:") or ref.startswith("~") or expand_leading_tilde(ref).is_absolute():
+        return "absolute", candidate
+    return "relative", candidate
+
+
+def relocate_link_target(link: str) -> str:
+    """Strip an optional Markdown link title: path "title" / path 'title'."""
+    target = re.sub(r"""\s+(?:"[^"]*"|'[^']*'|\([^)]*\))\s*$""", "", link.strip())
+    if target.startswith("<") and target.endswith(">"):
+        target = target[1:-1]
+    return target
+
+
+def relocate_links_with_spans(text: str) -> list[tuple[int, int, str]]:
+    spans = []
+    for match in re.finditer(r"\]\((<([^>\n]+)>|([^)\n]+))\)", text):
+        group = 2 if match.group(2) else 3
+        spans.append((match.start(group), match.end(group), match.group(group)))
+    return spans
+
+
+def relocate_link_resolves(base_dir: Path, link: str) -> str | None:
+    target = relocate_link_target(link)
+    if not target or "://" in target or target.startswith(("mailto:", "#")):
+        return None
+    try:
+        return os.path.realpath(resolve_link_target(base_dir, target.split("#", 1)[0]))
+    except (OSError, ValueError):
+        return None
+
+
+def relocate_index_lines(index: Path, note: Path) -> list[int]:
+    """Line numbers in an index whose Markdown links resolve to the note,
+    accepting percent-encoded and angle-bracketed link targets."""
+    try:
+        text = relocate_read_exact(index)
+    except (OSError, UnicodeDecodeError):
+        return []
+    key = os.path.realpath(note)
+    return [number for number, line in enumerate(text.splitlines())
+            if any(relocate_link_resolves(index.parent, link) == key
+                   for _, _, link in relocate_links_with_spans(line))]
+
+
+def relocate_row_kind(line: str, base_dir: Path, note: Path) -> str:
+    """'row' when the line is a table row or list item whose only links point
+    at the note (safe to move whole); otherwise 'other'."""
+    if not line.lstrip().startswith(("|", "-", "*", "+")):
+        return "other"
+    key = os.path.realpath(note)
+    links = relocate_links_with_spans(line)
+    if links and all(relocate_link_resolves(base_dir, link) == key for _, _, link in links) \
+            and not WIKILINK_RE.search(line):
+        return "row"
+    return "other"
+
+
+def relocate_topic_markdown(topic_root: Path) -> list[Path]:
+    try:
+        return sorted(p for p in topic_root.rglob("*.md")
+                      if p.is_file() and not p.is_symlink()
+                      and not any(part.startswith(".") for part in p.relative_to(topic_root).parts))
+    except OSError:
+        return []
+
+
+def relocate_references(hub: Path, topic_root: Path, notes: list[Path]) -> dict[str, dict[str, Any]]:
+    """Everything in the hub that points at each note. Every Markdown file in
+    every active topic is checked for sources: entries and Markdown links;
+    wiki-links and raw source: fields are checked in the note's own topic
+    (Obsidian resolves those per vault)."""
+    wanted = {os.path.realpath(n): n for n in notes}
+    stems = {}
+    for key, note in wanted.items():
+        stems.setdefault(slugify(note.stem), []).append(key)
+    refs: dict[str, dict[str, Any]] = {
+        key: {"cited_by": [], "linked_from": [], "source_of": [], "index_rows": [], "index_other": [],
+              "log_mentions": 0, "provenance_ids": []}
+        for key in wanted
+    }
+
+    def add(key: str, bucket: str, path: Path) -> None:
+        label = relocate_hub_rel(hub, path)
+        if label not in refs[key][bucket]:
+            refs[key][bucket].append(label)
+
+    own_topic = os.path.realpath(topic_root)
+    for slug, root in relocate_topics(hub).items():
+        same_topic = os.path.realpath(root) == own_topic
+        ctx = LintContext(root)
+        for path in relocate_topic_markdown(root):
+            real = os.path.realpath(path)
+            try:
+                text = relocate_read_exact(path)
+            except (OSError, UnicodeDecodeError):
+                continue
+            if path.name == "_index.md":
+                lines = text.splitlines()
+                for number, line in enumerate(lines):
+                    for _, _, link in relocate_links_with_spans(line):
+                        key = relocate_link_resolves(path.parent, link)
+                        if key in wanted:
+                            bucket = "index_rows" if same_topic and relocate_row_kind(
+                                line, path.parent, wanted[key]) == "row" else "index_other"
+                            add(key, bucket, path)
+                continue
+            for source in relocate_frontmatter_sources(text):
+                resolved = resolve_source_ref(ctx, path, source, wiki_source=True)
+                if resolved is not None and os.path.realpath(resolved) in wanted:
+                    add(os.path.realpath(resolved), "cited_by", path)
+            for _, _, link in relocate_links_with_spans(text):
+                key = relocate_link_resolves(path.parent, link)
+                if key in wanted and key != real:
+                    add(key, "linked_from", path)
+            if not same_topic:
+                continue
+            for match in WIKILINK_RE.finditer(text):
+                for key in stems.get(wikilink_slug(match.group(1)), []):
+                    if key != real:
+                        add(key, "linked_from", path)
+            rel = Path(real).relative_to(os.path.realpath(root))
+            if rel.parts and rel.parts[0] == "raw":
+                fields = relocate_frontmatter_fields(text)
+                for field in RELOCATE_SOURCE_FIELDS:
+                    value = fields.get(field)
+                    if value:
+                        _, candidate = relocate_source_kind(ctx, path, value)
+                        if candidate is not None and os.path.realpath(candidate) in wanted \
+                                and os.path.realpath(candidate) != real:
+                            add(os.path.realpath(candidate), "source_of", path)
+
+    log = topic_root / "log.md"
+    try:
+        log_text = relocate_read_exact(log) if log.is_file() else ""
+    except (OSError, UnicodeDecodeError):
+        log_text = ""
+    ledger = relocate_load_ledger(topic_root)
+    for key in wanted:
+        rel_note = Path(key).relative_to(own_topic).as_posix()
+        refs[key]["log_mentions"] = sum(1 for line in log_text.splitlines() if rel_note in line)
+        for sid, entry in sorted(ledger.get("sources", {}).items()):
+            if rel_note in relocate_entry_paths(entry):
+                refs[key]["provenance_ids"].append(sid)
+    return refs
+
+
+def relocate_blockers(refs: dict[str, Any]) -> list[str]:
+    blockers = []
+    if refs["cited_by"]:
+        blockers.append("cited by: " + ", ".join(refs["cited_by"]))
+    if refs["linked_from"]:
+        blockers.append("linked from: " + ", ".join(refs["linked_from"]))
+    if refs["source_of"]:
+        blockers.append("named as the source of other raw notes: " + ", ".join(refs["source_of"]))
+    if refs["index_other"]:
+        blockers.append("linked from index lines that are not single-link rows of its own wiki: "
+                        + ", ".join(refs["index_other"]))
+    return blockers
+
+
+def relocate_outgoing_links(note: Path, new_note: Path, text: str) -> list[str]:
+    """Relative links/embeds in the body that resolve now but would not
+    resolve to the same file after the move (the body cannot be edited)."""
+    broken = []
+    _, body = relocate_split(text)
+    for _, _, link in relocate_links_with_spans(body):
+        target = relocate_link_target(link)
+        if not target or "://" in target or target.startswith(("mailto:", "#", "/", "~")):
+            continue
+        before = relocate_link_resolves(note.parent, link)
+        if before is None or not os.path.exists(before) or before == os.path.realpath(note):
+            continue
+        after = relocate_link_resolves(new_note.parent, link)
+        if after != before:
+            broken.append(target)
+    if WIKILINK_RE.search(body):
+        broken.append("[[wiki-links]] (resolved per vault)")
+    return broken
+
+
+def relocate_load_ledger(topic_root: Path) -> dict[str, Any]:
+    path = topic_root / ".wiki-provenance" / "sources.json"
+    if not path.is_file():
+        return {"sources": {}}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise RelocateError("BAD_LEDGER", f"Provenance ledger is unreadable: {path} ({exc}).") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("sources"), dict):
+        raise RelocateError("BAD_LEDGER", f"Provenance ledger has an unexpected shape: {path}.")
+    return data
+
+
+def relocate_entry_paths(entry: dict[str, Any]) -> list[str]:
+    paths = list(entry.get("raw_paths") or [])
+    first = entry.get("raw_path")
+    if first and first not in paths:
+        paths.insert(0, first)
+    return paths
+
+
+def relocate_ledger_text(ledger: dict[str, Any]) -> str:
+    # Same serialisation as provenance_core._save_ledger.
+    return json.dumps(ledger, indent=2, sort_keys=True)
+
+
+def relocate_file_index(hub: Path) -> tuple[dict[str, list[Path]], dict[int, list[Path]]]:
+    by_name: dict[str, list[Path]] = {}
+    by_size: dict[int, list[Path]] = {}
+    topics = hub / "topics"
+    if not topics.is_dir():
+        return by_name, by_size
+    for path in topics.rglob("*"):
+        try:
+            parts = path.relative_to(topics).parts
+            if any(part.startswith(".wiki-") or part == ".obsidian" for part in parts):
+                continue
+            if path.is_symlink() or not path.is_file():
+                continue
+            by_name.setdefault(unicodedata.normalize("NFC", path.name), []).append(path)
+            by_size.setdefault(path.stat().st_size, []).append(path)
+        except OSError:
+            continue
+    return by_name, by_size
+
+
+def relocate_label(hub: Path, path: Path, sensitive: set[str]) -> str:
+    rel = Path(relocate_hub_rel(hub, path))
+    parts = rel.parts
+    if len(parts) >= 3 and parts[0] == "topics" and parts[1] in sensitive:
+        area = "/".join(parts[2:-1]) or "."
+        return f"topics/{parts[1]}/{area}/<name withheld: sensitive topic>"
+    return rel.as_posix()
+
+
+def relocate_compare(a: Path, b: Path) -> str:
+    """identical | same-body | different | unreadable"""
+    try:
+        if file_sha256(a) == file_sha256(b):
+            return "identical"
+        if relocate_body_sha(relocate_read_exact(a)) == relocate_body_sha(relocate_read_exact(b)):
+            return "same-body"
+    except (OSError, UnicodeDecodeError):
+        return "unreadable"
+    return "different"
+
+
+def relocate_resolve_note(hub: Path, value: str) -> Path:
+    raw = expand_leading_tilde(value)
+    path = raw if raw.is_absolute() else hub / raw
+    if not path.is_file() or path.is_symlink():
+        raise RelocateError("NOTE_MISSING", f"Note is missing or not a regular file: {value}.")
+    located = relocate_topic_of(hub, path)
+    if located is None:
+        raise RelocateError("NOT_IN_TOPIC", f"Note is not inside an active topic wiki under HUB/topics: {value}.")
+    rel = Path(os.path.realpath(path)).relative_to(os.path.realpath(located[1]))
+    if not rel.parts or rel.parts[0] != "raw" or path.name == "_index.md" or is_raw_archive_path(located[1], path):
+        raise RelocateError("NOT_RAW_NOTE", f"Only ingested raw notes (raw/<type>/...) can be relocated: {value}.")
+    return path
+
+
+def relocate_sharing(hub: Path) -> list[dict[str, Any]]:
+    """Parsed routing-shared rules (the preflight has already validated them)."""
+    settings, _ = routing_settings(hub)
+    try:
+        registry = json.loads((hub / "wikis.json").read_text(encoding="utf-8"))
+        names = set(registry.get("wikis", {})) if isinstance(registry, dict) else set()
+        rules_text = (hub / settings["rules"]).read_text(encoding="utf-8")
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, AttributeError):
+        return []
+    rules, _ = shared_rules(rules_text, names)
+    return rules
+
+
+def relocate_shared_here(rules: list[dict[str, Any]], topic: str, rel_in_topic: str,
+                         digest: str) -> dict[str, Any] | None:
+    """The routing-shared rule that approves this exact note in its current wiki."""
+    for rule in rules:
+        if topic not in rule["wikis"]:
+            continue
+        if digest in rule["sha256"] or any(path_glob_match(rel_in_topic, pat) for pat in rule["files"]):
+            return {"rule": rule["id"], "wikis": list(rule["wikis"])}
+    return None
+
+
+def relocate_scan_report(hub: Path, notes: list[str], wikis: list[str]) -> dict[str, Any]:
+    preflight = route_preflight_report(hub, [])
+    settings, _ = routing_settings(hub)
+    sensitive = set(settings["sensitive"])
+    topics = relocate_topics(hub)
+    blockers = list(preflight["blockers"])
+    selected: list[Path] = []
+    for value in notes:
+        try:
+            selected.append(relocate_resolve_note(hub, value))
+        except RelocateError as exc:
+            blockers.append(str(exc))
+    for slug in wikis:
+        root = topics.get(slug)
+        if root is None:
+            blockers.append(f"Unknown or archived topic wiki: {slug}.")
+            continue
+        selected.extend(p for p in content_markdown_files(root / "raw") if not is_raw_archive_path(root, p))
+    if blockers:
+        # Do not report notes (or any file names) when routing is blocked:
+        # the sensitive-topic list itself may be what is broken.
+        return {"hub": str(hub), "status": "blocked", "blockers": blockers,
+                "routing_required": preflight["routing_required"], "rules": preflight["rules"],
+                "references": preflight["references"], "notes": []}
+    sharing = relocate_sharing(hub)
+    by_name, by_size = relocate_file_index(hub)
+    grouped: dict[str, list[Path]] = {}
+    for note in selected:
+        located = relocate_topic_of(hub, note)
+        if located:
+            grouped.setdefault(located[0], []).append(note)
+    reports = []
+    for slug, group in sorted(grouped.items()):
+        refs = relocate_references(hub, topics[slug], group)
+        ctx = LintContext(topics[slug])
+        for note in sorted(group):
+            key = os.path.realpath(note)
+            entry: dict[str, Any] = {"note": relocate_hub_rel(hub, note), "topic": slug}
+            try:
+                text = relocate_read_exact(note)
+            except (OSError, UnicodeDecodeError) as exc:
+                entry["problem"] = f"unreadable or not UTF-8 ({exc})"
+                reports.append(entry)
+                continue
+            entry["sha256"] = file_sha256(note)
+            entry["body_sha256"] = relocate_body_sha(text)
+            rel_in_topic = Path(key).relative_to(os.path.realpath(topics[slug])).as_posix()
+            entry["shared"] = relocate_shared_here(sharing, slug, rel_in_topic, entry["sha256"])
+            fields = relocate_frontmatter_fields(text)
+            source_refs = []
+            for field in RELOCATE_SOURCE_FIELDS:
+                if field not in fields:
+                    continue
+                kind, candidate = relocate_source_kind(ctx, note, fields[field])
+                item: dict[str, Any] = {"field": field, "kind": kind}
+                if candidate is not None:
+                    item["resolves"] = source_path_exists(candidate)
+                    owner = relocate_topic_of(hub, candidate) if item["resolves"] else None
+                    item["topic"] = owner[0] if owner else None
+                source_refs.append(item)
+            entry["source_refs"] = source_refs
+            entry["references"] = refs[key]
+            same_name = []
+            for other in by_name.get(unicodedata.normalize("NFC", note.name), []):
+                if os.path.realpath(other) == key:
+                    continue
+                other_topic = relocate_topic_of(hub, other)
+                if other_topic is None or other_topic[0] == slug:
+                    continue
+                found = {"location": relocate_label(hub, other, sensitive),
+                         "match": relocate_compare(note, other)}
+                if found["match"] == "identical":
+                    rule = shared_rule_for(sharing, slug, other_topic[0],
+                                           Path(os.path.realpath(other)).relative_to(
+                                               os.path.realpath(other_topic[1])).as_posix(),
+                                           entry["sha256"])
+                    if rule:
+                        found["shared_rule"] = rule
+                same_name.append(found)
+            entry["same_name_elsewhere"] = same_name
+            identical = []
+            for other in by_size.get(note.stat().st_size, []):
+                if os.path.realpath(other) == key or other.name == note.name:
+                    continue
+                try:
+                    if file_sha256(other) == entry["sha256"]:
+                        identical.append(relocate_label(hub, other, sensitive))
+                except OSError:
+                    continue
+            entry["identical_elsewhere"] = identical
+            entry["move_blockers"] = relocate_blockers(refs[key])
+            reports.append(entry)
+    return {
+        "hub": str(hub),
+        "status": "blocked" if blockers else "ok",
+        "blockers": blockers,
+        "routing_required": preflight["routing_required"],
+        "rules": preflight["rules"],
+        "references": preflight["references"],
+        "notes": reports,
+    }
+
+
+def relocate_rewrite_sources(src_ctx: LintContext, note: Path, new_note: Path, text: str,
+                             hub: Path) -> tuple[str, list[dict[str, Any]], list[str]]:
+    """Rewrite relative source/origin-source values so they name the same file
+    from the note's new folder. Only frontmatter lines change."""
+    head, body = relocate_split(text)
+    if head is None:
+        return text, [], []
+    changes: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    out_lines = []
+    for line in head.splitlines(keepends=True):
+        stripped = line.rstrip("\r\n")
+        ending = line[len(stripped):]
+        match = RELOCATE_FIELD_RE.match(stripped)
+        if not match:
+            out_lines.append(line)
+            continue
+        value = match.group("value")
+        kind, candidate = relocate_source_kind(src_ctx, note, value)
+        if kind != "relative" or candidate is None:
+            out_lines.append(line)
+            continue
+        field = match.group("key")
+        if not source_path_exists(candidate):
+            warnings.append(f"{field}: did not resolve before the move; left unchanged for review.")
+            out_lines.append(line)
+            continue
+        target = os.path.realpath(candidate)
+        new_ref = os.path.relpath(target, os.path.realpath(new_note.parent)).replace(os.sep, "/")
+        if not new_ref.startswith("."):
+            new_ref = "./" + new_ref
+        quote = '"' if value.strip().startswith('"') else ("'" if value.strip().startswith("'") else "")
+        if quote == "" and (any(ch.isspace() for ch in new_ref) or "#" in new_ref or ":" in new_ref):
+            quote = '"'
+        rendered = f"{quote}{new_ref}{quote}"
+        check = os.path.realpath(new_note.parent / new_ref)
+        if check != target:
+            raise RelocateError("SOURCE_REWRITE_FAILED", f"{field}: rewritten path would not resolve to the same file.")
+        owner = relocate_topic_of(hub, Path(target))
+        changes.append({
+            "field": field,
+            "old": strip_matching_quotes(value.strip()),
+            "new": new_ref,
+            "target": relocate_hub_rel(hub, Path(target)) if is_under(Path(target), hub) else str(target),
+            "target_sha256": file_sha256(Path(target)) if Path(target).is_file() else None,
+            "target_topic": owner[0] if owner else None,
+        })
+        out_lines.append(f"{match.group('key')}{match.group('sep')}{rendered}{match.group('trail')}{ending}")
+    new_text = "".join(out_lines) + body
+    if relocate_split(new_text)[1] != body:
+        raise RelocateError("BODY_CHANGED", "Internal error: the note body would change.")
+    return new_text, changes, warnings
+
+
+def relocate_index_header(text: str) -> str:
+    lines = text.splitlines(keepends=True)
+    header = []
+    for line in lines:
+        header.append(line)
+        if re.match(r"^\|\s*:?-{3,}", line.strip()):
+            return "".join(header)
+    return ""
+
+
+def relocate_append(text: str, line: str) -> str:
+    if text and not text.endswith("\n"):
+        text += "\n"
+    return text + line + "\n"
+
+
+def relocate_plan(hub: Path, note_value: str, dest_slug: str, new_name: str | None,
+                  use_existing: bool, date: str, accept_broken_links: bool = False) -> dict[str, Any]:
+    preflight = route_preflight_report(hub, [])
+    if preflight["blockers"]:
+        raise RelocateError("ROUTING_BLOCKED", "; ".join(preflight["blockers"]))
+    note = relocate_resolve_note(hub, note_value)
+    src_slug, src_root = relocate_topic_of(hub, note)  # type: ignore[misc]
+    topics = relocate_topics(hub)
+    if dest_slug not in topics:
+        raise RelocateError("UNKNOWN_DESTINATION", f"Unknown or archived destination topic wiki: {dest_slug}.")
+    if dest_slug == src_slug:
+        raise RelocateError("SAME_TOPIC", "The note is already in that topic wiki.")
+    dest_root = topics[dest_slug]
+    if not (dest_root / "_index.md").is_file():
+        raise RelocateError("DEST_NOT_WIKI", f"Destination has no _index.md: topics/{dest_slug}.")
+    if new_name is not None:
+        if "/" in new_name or "\\" in new_name or not new_name.endswith(".md") or new_name in {"_index.md", ".md"}:
+            raise RelocateError("BAD_NAME", "--as must be a plain file name ending in .md.")
+
+    rel_in_topic = Path(os.path.realpath(note)).relative_to(os.path.realpath(src_root))
+    shared = relocate_shared_here(relocate_sharing(hub), src_slug, rel_in_topic.as_posix(), file_sha256(note))
+    if shared:
+        raise RelocateError("SHARED_COPY",
+                            f"routing-shared rule {shared['rule']!r} approves this copy in topics/{src_slug}; "
+                            "it is deliberately shared, not misplaced. Change routing.md first if that is wrong.")
+    dest_rel_in_topic = rel_in_topic.with_name(new_name) if new_name else rel_in_topic
+    dest_note = dest_root / dest_rel_in_topic
+    try:
+        text = relocate_read_exact(note)
+    except UnicodeDecodeError as exc:
+        raise RelocateError("NOT_UTF8", f"Note is not valid UTF-8 and cannot be planned safely ({exc}).") from exc
+    original_sha = file_sha256(note)
+    body_sha = relocate_body_sha(text)
+
+    refs = relocate_references(hub, src_root, [note])[os.path.realpath(note)]
+    blockers = relocate_blockers(refs)
+    if blockers:
+        raise RelocateError("REFERENCED", "Resolve these references first (they would break): " + "; ".join(blockers))
+
+    warnings: list[str] = []
+    outgoing = relocate_outgoing_links(note, dest_note, text)
+    if outgoing and not accept_broken_links:
+        raise RelocateError("OUTGOING_LINKS",
+                            "The note body links to files that would not resolve from the new folder "
+                            "(the body is never edited): " + ", ".join(outgoing)
+                            + ". Hold for review, or re-run with --accept-broken-links.")
+    if outgoing:
+        warnings.append("Body links that will no longer resolve (accepted): " + ", ".join(outgoing))
+    mode = note.stat().st_mode & 0o777
+    if mode & 0o044 != 0o044:
+        warnings.append(f"The note's permissions ({oct(mode)}) are stricter than the 0644 the transaction "
+                        "writer uses; re-apply them after the move if they matter.")
+    src_ctx = LintContext(src_root)
+    new_text, source_changes, rewrite_warnings = relocate_rewrite_sources(src_ctx, note, dest_note, text, hub)
+    warnings.extend(rewrite_warnings)
+
+    changes: list[dict[str, Any]] = []
+    existing_mode = None
+    if os.path.lexists(dest_note):
+        match = relocate_compare(note, dest_note) if dest_note.is_file() and not dest_note.is_symlink() else "different"
+        if match == "identical" and use_existing:
+            existing_mode = "use-existing"
+            source_changes = []
+        elif match == "identical":
+            raise RelocateError("DEST_EXISTS_IDENTICAL",
+                                "A byte-identical file already exists at the destination. Re-run with "
+                                "--use-existing to keep that copy and remove this one, or choose --as <name>.")
+        elif match == "same-body":
+            src_fields = relocate_frontmatter_fields(text)
+            dst_fields = relocate_frontmatter_fields(relocate_read_exact(dest_note))
+            differing = sorted(k for k in set(src_fields) | set(dst_fields) if src_fields.get(k) != dst_fields.get(k))
+            raise RelocateError("DEST_EXISTS_SAME_BODY",
+                                "The destination already has this name with the same body but different "
+                                "frontmatter (fields: " + ", ".join(differing) + "). Hold for review: merge "
+                                "the frontmatter by hand, or keep both with --as <name>. Nothing is overwritten.")
+        else:
+            raise RelocateError("DEST_EXISTS_DIFFERENT",
+                                "The destination already has a different file with this name. Hold for review, "
+                                "or keep both with --as <name>. Nothing is overwritten.")
+    if existing_mode is None:
+        changes.append({"path": relocate_hub_rel(hub, dest_root) + "/" + dest_rel_in_topic.as_posix(),
+                        "mode": "create", "content": new_text})
+    changes.append({"path": relocate_hub_rel(hub, note), "mode": "delete", "expected_sha256": original_sha})
+
+    fields = relocate_frontmatter_fields(text)
+    title = strip_matching_quotes(fields.get("title", "")) or note.stem
+
+    # Index rows: remove from every source index; add one row to the destination folder index.
+    moved_row = None
+    for index_label in refs["index_rows"]:
+        index = hub / index_label
+        index_text = relocate_read_exact(index)
+        hits = set(relocate_index_lines(index, note))
+        lines = index_text.splitlines(keepends=True)
+        kept = []
+        for number, line in enumerate(lines):
+            if number in hits:
+                if index.parent == note.parent and moved_row is None:
+                    moved_row = line.rstrip("\r\n")
+                continue
+            kept.append(line)
+        changes.append({"path": index_label, "mode": "edit", "expected_sha256": file_sha256(index),
+                        "content": "".join(kept)})
+    dest_index = dest_note.parent / "_index.md"
+    dest_index_label = relocate_hub_rel(hub, dest_root) + "/" + (dest_rel_in_topic.parent / "_index.md").as_posix()
+    already_listed = dest_index.is_file() and bool(relocate_index_lines(dest_index, dest_note))
+    if moved_row is not None and not already_listed:
+        if new_name:
+            # Rewrite whichever link in the row resolves to the old note.
+            pieces, last = [], 0
+            for begin, finish, link in relocate_links_with_spans(moved_row):
+                if relocate_link_resolves(note.parent, link) == os.path.realpath(note):
+                    title = link[len(relocate_link_target(link)):]
+                    target = new_name + title
+                    if moved_row[begin - 1:begin] != "<" and (any(ch.isspace() for ch in new_name)
+                                                               or ")" in new_name):
+                        target = urllib.parse.quote(new_name, safe="-_.~,;!*@&=+$'") + title
+                    rendered = target
+                    pieces.append(moved_row[last:begin] + rendered)
+                    last = finish
+            moved_row = "".join(pieces) + moved_row[last:]
+        expected = dest_rel_in_topic.name
+        probe_ok = any(
+            os.path.normpath(os.path.join(str(dest_index.parent),
+                                          urllib.parse.unquote(relocate_link_target(link)).split("#", 1)[0]))
+            == os.path.normpath(str(dest_note))
+            or os.path.normpath(os.path.join(str(dest_index.parent), relocate_link_target(link).split("#", 1)[0]))
+            == os.path.normpath(str(dest_note))
+            for _, _, link in relocate_links_with_spans(moved_row)
+        )
+        if not probe_ok:
+            raise RelocateError("INDEX_ROW_REWRITE_FAILED",
+                                f"Could not build a destination index row that links to {expected}; "
+                                "add the row by hand after the move or fix the source row first.")
+        if dest_index.is_file():
+            current = relocate_read_exact(dest_index)
+            changes.append({"path": dest_index_label, "mode": "edit", "expected_sha256": file_sha256(dest_index),
+                            "content": relocate_append(current, moved_row)})
+        else:
+            src_index = note.parent / "_index.md"
+            header = relocate_index_header(relocate_read_exact(src_index)) if src_index.is_file() else ""
+            if moved_row.lstrip().startswith("|") and not header:
+                warnings.append("Destination folder index is missing and no table header was found; add the row by hand.")
+            else:
+                changes.append({"path": dest_index_label, "mode": "create",
+                                "content": (header if moved_row.lstrip().startswith("|") else "# Index\n\n")
+                                + moved_row + "\n"})
+    elif moved_row is None and not already_listed:
+        warnings.append("The note had no row in its folder index, so no destination row was added.")
+    warnings.append("Index stats lines (totals) are not recounted; run the read-only lint afterwards.")
+
+    # Logs (append-only): one entry in each wiki.
+    src_rel = rel_in_topic.as_posix()
+    dst_rel = dest_rel_in_topic.as_posix()
+    for root, entry in (
+        (src_root, f"## [{date}] relocate | {title} ({src_rel} → topics/{dest_slug}/{dst_rel})"),
+        (dest_root, f"## [{date}] relocate | {title} ({dst_rel} ← topics/{src_slug}/{src_rel})"),
+    ):
+        log = root / "log.md"
+        label = relocate_hub_rel(hub, root) + "/log.md"
+        if log.is_file():
+            changes.append({"path": label, "mode": "edit", "expected_sha256": file_sha256(log),
+                            "content": relocate_append(relocate_read_exact(log), entry)})
+        else:
+            changes.append({"path": label, "mode": "create", "content": "# Wiki Activity Log\n\n" + entry + "\n"})
+
+    # Provenance ledgers.
+    src_ledger = relocate_load_ledger(src_root)
+    moved_entries = {}
+    for sid, entry in src_ledger["sources"].items():
+        paths = relocate_entry_paths(entry)
+        if src_rel in paths:
+            moved_entries[sid] = dict(entry)
+            remaining = [p for p in paths if p != src_rel]
+            if remaining:
+                entry["raw_paths"] = remaining
+                entry["raw_path"] = remaining[0] if entry.get("raw_path") == src_rel else entry.get("raw_path")
+            else:
+                entry["_drop"] = True
+    if moved_entries:
+        src_ledger["sources"] = {k: v for k, v in src_ledger["sources"].items() if not v.get("_drop")}
+        ledger_label = relocate_hub_rel(hub, src_root) + "/.wiki-provenance/sources.json"
+        changes.append({"path": ledger_label, "mode": "edit",
+                        "expected_sha256": file_sha256(src_root / ".wiki-provenance" / "sources.json"),
+                        "content": relocate_ledger_text(src_ledger)})
+        dest_ledger_path = dest_root / ".wiki-provenance" / "sources.json"
+        dest_ledger = relocate_load_ledger(dest_root)
+        for sid, entry in moved_entries.items():
+            existing = dest_ledger["sources"].get(sid)
+            if existing is None:
+                fresh = {k: v for k, v in entry.items() if k not in {"raw_path", "raw_paths", "_drop"}}
+                fresh["raw_path"] = dst_rel
+                fresh["raw_paths"] = [dst_rel]
+                dest_ledger["sources"][sid] = fresh
+            else:
+                paths = relocate_entry_paths(existing)
+                if dst_rel not in paths:
+                    existing["raw_paths"] = paths + [dst_rel]
+        dest_label = relocate_hub_rel(hub, dest_root) + "/.wiki-provenance/sources.json"
+        if dest_ledger_path.is_file():
+            changes.append({"path": dest_label, "mode": "edit", "expected_sha256": file_sha256(dest_ledger_path),
+                            "content": relocate_ledger_text(dest_ledger)})
+        else:
+            changes.append({"path": dest_label, "mode": "create", "content": relocate_ledger_text(dest_ledger)})
+
+    for change in source_changes:
+        if change["target_topic"] and change["target_topic"] != dest_slug:
+            warnings.append(f"{change['field']} now points into topics/{change['target_topic']} (the original "
+                            "stays there); if that wiki is archived or renamed this path will break.")
+
+    bundle = {
+        "schema": "llm-wiki.transaction.v1",
+        "operation_type": "relocate",
+        "reason": f"relocate {relocate_hub_rel(hub, note)} to topics/{dest_slug}",
+        "changes": changes,
+        "relocate": {
+            "source": relocate_hub_rel(hub, note),
+            "destination": relocate_hub_rel(hub, dest_root) + "/" + dst_rel,
+            "mode": existing_mode or "move",
+            "original_sha256": original_sha,
+            "body_sha256": body_sha,
+            "source_refs": source_changes,
+            "provenance_ids": sorted(moved_entries),
+            "destination_index": dest_index_label,
+            "source_indexes": refs["index_rows"],
+        },
+    }
+    summary = {
+        "status": "planned",
+        "source": bundle["relocate"]["source"],
+        "destination": bundle["relocate"]["destination"],
+        "mode": bundle["relocate"]["mode"],
+        "body_sha256": body_sha,
+        "changes": [{"path": c["path"], "mode": c["mode"]} for c in changes],
+        "source_refs": source_changes,
+        "warnings": warnings,
+        "references": refs,
+    }
+    return {"bundle": bundle, "summary": summary}
+
+
+def relocate_verify(hub: Path, bundle: dict[str, Any]) -> dict[str, Any]:
+    meta = bundle.get("relocate")
+    if not isinstance(meta, dict):
+        raise RelocateError("NOT_RELOCATE_BUNDLE", "Bundle has no relocate section.")
+    checks: list[dict[str, Any]] = []
+
+    def check(name: str, ok: bool, detail: str = "") -> None:
+        checks.append({"check": name, "ok": bool(ok), **({"detail": detail} if detail else {})})
+
+    src = hub / meta["source"]
+    dst = hub / meta["destination"]
+    check("source note removed", not os.path.lexists(src))
+    check("destination note exists", dst.is_file() and not dst.is_symlink())
+    if dst.is_file():
+        text = relocate_read_exact(dst)
+        check("body bytes unchanged", relocate_body_sha(text) == meta["body_sha256"])
+        dest_topic = relocate_topic_of(hub, dst)
+        ctx = LintContext(dest_topic[1]) if dest_topic else None
+        fields = relocate_frontmatter_fields(text)
+        for ref in meta.get("source_refs", []):
+            value = fields.get(ref["field"], "")
+            candidate = raw_source_path_candidate(ctx, dst, value) if ctx and value else None
+            resolved = candidate is not None and source_path_exists(candidate)
+            same = resolved and ref.get("target_sha256") in (None, file_sha256(candidate)) \
+                and os.path.realpath(candidate) == os.path.realpath(hub / ref["target"]
+                                                                    if not Path(ref["target"]).is_absolute()
+                                                                    else ref["target"])
+            check(f"{ref['field']} resolves to the same file", bool(same))
+        index = hub / meta["destination_index"]
+        listed = index.is_file() and bool(relocate_index_lines(index, dst))
+        check("destination index lists the note", listed,
+              "" if listed else "no row found (links are matched decoded, so %20 and <...> forms count)")
+    for label in meta.get("source_indexes", []):
+        index = hub / label
+        check(f"{label} no longer lists the note", not (index.is_file() and relocate_index_lines(index, src)))
+    return {"ok": all(c["ok"] for c in checks), "checks": checks}
+
+
+def run_relocate(args: argparse.Namespace) -> int:
+    hub = resolve_hub(args)
+    try:
+        if args.relocate_command == "scan":
+            report = relocate_scan_report(hub, list(args.notes), list(args.wiki or []))
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+            return ROUTE_BLOCKED_EXIT if report["status"] == "blocked" else 0
+        if args.relocate_command == "plan":
+            date = args.date or dt.date.today().isoformat()
+            result = relocate_plan(hub, args.note, args.to, args.as_name, args.use_existing, date,
+                                   args.accept_broken_links)
+            out = Path(args.out).expanduser() if args.out else None
+            if out is None:
+                digest = hashlib.sha256(json.dumps(result["bundle"], sort_keys=True).encode()).hexdigest()[:12]
+                out = hub / ".wiki-transactions" / "plans" / f"relocate-{digest}.json"
+            if os.path.lexists(out):
+                raise RelocateError("PLAN_EXISTS", f"Refusing to overwrite an existing plan file: {out}.")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps(result["bundle"], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            summary = result["summary"]
+            summary["bundle"] = str(out)
+            summary["next"] = [
+                f"llm-wiki-transaction inspect {out} --wiki {hub}",
+                "review, then: llm-wiki-transaction apply <bundle> --wiki <hub> "
+                "--approved-plan-sha256 <approval_sha256 printed by inspect>",
+                f"llm-wiki relocate verify {out} --hub {hub}",
+            ]
+            print(json.dumps(summary, indent=2, ensure_ascii=False))
+            return 0
+        if args.relocate_command == "verify":
+            bundle = json.loads(Path(args.bundle).expanduser().read_text(encoding="utf-8"))
+            result = relocate_verify(hub, bundle)
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return 0 if result["ok"] else 1
+    except RelocateError as exc:
+        print(json.dumps({"status": "blocked", "code": exc.code, "message": str(exc)}, indent=2,
+                         ensure_ascii=False))
+        return ROUTE_BLOCKED_EXIT
+    return 2
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="llm-wiki",
@@ -6931,6 +7813,45 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     route.set_defaults(func=run_route_preflight)
+
+    relocate = subparsers.add_parser(
+        "relocate",
+        help="Find ingested notes in the wrong topic wiki and plan a verified move.",
+        description=(
+            "scan reports, for ingested raw notes, everything a cross-wiki move depends on "
+            "(citations, index rows, log and provenance entries, source paths, same-name and "
+            "identical files in other topics). It never decides ownership: apply HUB/routing.md. "
+            "plan writes an llm-wiki.transaction.v1 bundle rooted at HUB (apply it with "
+            "llm-wiki-transaction); verify checks the result. Exits 3 when blocked."
+        ),
+    )
+    relocate.add_argument("--hub", help="Override hub path.")
+    relocate_sub = relocate.add_subparsers(dest="relocate_command", required=True)
+    relocate_scan = relocate_sub.add_parser("scan", help="Read-only evidence report (paths and hashes only).")
+    relocate_scan.add_argument("notes", nargs="*", help="Raw note paths (hub-relative or absolute).")
+    relocate_scan.add_argument("--wiki", action="append", help="Scan every raw note in this topic (repeatable).")
+    relocate_scan.add_argument("--hub", default=argparse.SUPPRESS, help="Override hub path.")
+    relocate_plan_parser = relocate_sub.add_parser("plan", help="Build a transaction bundle; writes no wiki file.")
+    relocate_plan_parser.add_argument("note", help="Raw note path (hub-relative or absolute).")
+    relocate_plan_parser.add_argument("--to", required=True, help="Destination topic wiki slug.")
+    relocate_plan_parser.add_argument("--as", dest="as_name", help="New file name at the destination.")
+    relocate_plan_parser.add_argument(
+        "--use-existing",
+        action="store_true",
+        help="When a byte-identical file already exists at the destination, keep it and remove this copy.",
+    )
+    relocate_plan_parser.add_argument(
+        "--accept-broken-links",
+        action="store_true",
+        help="Allow the move although relative links in the body will no longer resolve.",
+    )
+    relocate_plan_parser.add_argument("--out", help="Bundle path (default HUB/.wiki-transactions/plans/).")
+    relocate_plan_parser.add_argument("--date", help="Log date (YYYY-MM-DD, default today).")
+    relocate_plan_parser.add_argument("--hub", default=argparse.SUPPRESS, help="Override hub path.")
+    relocate_verify_parser = relocate_sub.add_parser("verify", help="Check an applied relocate bundle.")
+    relocate_verify_parser.add_argument("bundle", help="Bundle written by relocate plan.")
+    relocate_verify_parser.add_argument("--hub", default=argparse.SUPPRESS, help="Override hub path.")
+    relocate.set_defaults(func=run_relocate)
 
     archive = subparsers.add_parser(
         "archive",

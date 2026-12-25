@@ -94,6 +94,13 @@ python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-transaction" apply bundle.json --wik
   --approved-plan-sha256 "<hash>"
 ```
 
+**Where the approval hash comes from.** `inspect` prints one JSON object on
+stdout; its `approval_sha256` field is the hash to approve and pass to `apply`.
+It is printed even when `"ok": false` (exit 3), but then the plan must not be
+applied: fix the reported changes and inspect again. There is no separate
+approve command. Errors that stop `inspect` before validation (bad schema,
+empty plan, missing bundle) go to stderr with a `code` and no hash.
+
 `apply` re-verifies the plan hash and every file precondition immediately
 before writing (closing the race between inspect and apply), writes a journal
 entry to `<wiki>/.wiki-transactions/<op_id>.json` marked `pending` *before*
@@ -109,6 +116,15 @@ python3 "${CLAUDE_PLUGIN_ROOT}/bin/llm-wiki-transaction" recover --wiki "$WIKI"
 
 This finds `pending` journal entries and finishes them idempotently (skipping
 any file that was already written before the interruption).
+
+## Changes that span two topic wikis
+
+A bundle is confined to the root passed as `--wiki`. For a change that touches
+two topic wikis (for example relocating an ingested note, see
+`relocation.md`), root the bundle at the hub: paths start with
+`topics/<slug>/`, the journal is written to `HUB/.wiki-transactions/`, and both
+wikis change under one approval hash. Do not split such a change into two
+bundles applied separately.
 
 ## What this does not do
 

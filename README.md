@@ -546,6 +546,7 @@ Check your installed version:
 /wiki:ingest https://example.com/article          # Manually ingest a source
 /wiki:ingest https://example.com/news --type articles --raw-subdir news/daily  # Keep a typed source in a nested namespace
 /wiki:ingest --inbox                              # Process files dropped in inbox/
+/wiki:ingest --relocate --wiki <topic>            # Find notes already ingested into the wrong wiki; move approved ones
 /wiki:ingest-collection https://github.com/bitcoin/bips --wiki bitcoin  # Bulk import spec repos
 /wiki:ingest-collection /path/to/repo --adapter git --manifest-only --revision v2.0  # Pin paths/blob SHAs without child copies
 /wiki:ingest-collection https://dump.bitcoin.it/dump_20260429_en.xml.bz2 --wiki bitcoin  # Import MediaWiki dumps
